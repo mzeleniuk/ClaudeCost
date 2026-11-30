@@ -64,6 +64,7 @@ const totals = (inputTokens: number, costUSD: number, messages: number = 1) => (
 });
 
 const summary = (total: Totals) => ({
+  skippedUndated: 0,
   notInRegion: [],
   total,
   unknownModels: [],
@@ -86,7 +87,7 @@ test("renderTable returns the totals table and footer", () => {
   const text = plain(
     renderTable(
       { ...summary(totals(1_234_567, 1.5, 3)), groups: new Map() },
-      { byModel: false, since: new Date(2025, 0, 15) },
+      { groupBy: null, since: new Date(2025, 0, 15) },
     ),
   );
 
@@ -97,7 +98,9 @@ test("renderTable returns the totals table and footer", () => {
 });
 
 test("renderTable says when there is no activity", () => {
-  const text = plain(renderTable({ ...summary(totals(0, 0, 0)), groups: new Map() }, { byModel: true, since: null }));
+  const text = plain(
+    renderTable({ ...summary(totals(0, 0, 0)), groups: new Map() }, { groupBy: "model", since: null }),
+  );
 
   assert.match(text, /^ {2}⎿ {2}All history$/m);
   assert.match(text, /No activity in this period\./);
@@ -115,7 +118,7 @@ test("renderTable lists models by cost with share bars and can skip the note", (
         ]),
       },
       {
-        byModel: true,
+        groupBy: "model",
         since: null,
         title: "work",
         subtitle: "~/.work",
@@ -165,8 +168,8 @@ test("renderJson rounds costs and adds byModel only when grouped", () => {
     ...summary(totals(1, 0.123_456_789)),
     groups: new Map([["claude-opus-5-5", totals(1, 0.123_456_789)]]),
   };
-  const flat = JSON.parse(renderJson(result, { byModel: false, since: null }));
-  const grouped = JSON.parse(renderJson(result, { byModel: true, since: null, region: "us" }));
+  const flat = JSON.parse(renderJson(result, { groupBy: null, since: null }));
+  const grouped = JSON.parse(renderJson(result, { groupBy: "model", since: null, region: "us" }));
 
   assert.equal(flat.groupedBy, "none");
   assert.equal(flat.total.costUSD, 0.123457);
@@ -190,7 +193,7 @@ test("renderProfileReports adds an all-profiles total", () => {
     result: { ...summary(totals(1, cost)), groups: new Map() },
   });
   const reports = [report("a", 1), report("b", 2)];
-  const input = { byMonth: false as const, byModel: false, reports };
+  const input = { byMonth: false as const, groupBy: null, reports };
 
   const text = plain(renderProfileReports(input, { since: null, json: false }));
   assert.match(text, /^⏺ a ~\/\.a$/m);

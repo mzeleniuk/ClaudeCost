@@ -30,6 +30,16 @@ export function skippedMessage(scans: ParseStats[], { strict }: { strict: boolea
   );
 }
 
+/**
+ * One stderr line for a CSV report when messages without a timestamp are not
+ * in its rows. A table and a JSON report say so themselves, and CSV has no
+ * place for a note. Returns null when none were left out.
+ */
+export function undatedMessage(skippedUndated: number): string | null {
+  if (skippedUndated <= 0) return null;
+  return `claude-cost: warning: ${fmtNum(skippedUndated)} message(s) without a timestamp are not in the CSV rows or in any total.`;
+}
+
 // The skipped line counts for a JSON report.
 export function skippedLines({ invalidJson, noUsage, badTokenCounts }: ParseStats) {
   return { badTokenCounts, invalidJson, noUsage };

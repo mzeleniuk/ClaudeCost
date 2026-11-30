@@ -1,7 +1,8 @@
-import type { UsageEvent, Usage } from "../src/types.ts";
-import { test } from "node:test";
 import assert from "node:assert/strict";
+import { test } from "node:test";
+
 import { aggregate } from "../src/aggregate.ts";
+import type { UsageEvent, Usage } from "../src/types.ts";
 
 const PRICING = {
   "claude-sonnet-4": {
@@ -123,7 +124,7 @@ test("groups by model", async () => {
 
   const { groups } = await aggregate(events, {
     pricing: PRICING,
-    byModel: true,
+    groupBy: "model",
   });
 
   assert.equal(groups.size, 2);

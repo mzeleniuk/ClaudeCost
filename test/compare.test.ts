@@ -8,7 +8,6 @@ import { compareJson, compareLines } from "../src/report/compare.ts";
 import { renderJson } from "../src/report/json.ts";
 import { renderProfileReports } from "../src/report/profiles.ts";
 import { emptyTotals } from "../src/totals.ts";
-
 import type { AggregateResult, CompareReport, Profile, Totals } from "../src/types.ts";
 
 const plain = (lines: string[]) => stripVTControlCharacters(lines.join("\n"));
@@ -203,6 +202,7 @@ test("the JSON percent is null without previous cost, and byModel needs --by-mod
 
 const result = (total: Totals): AggregateResult => ({
   groups: new Map(),
+  skippedUndated: 0,
   notInRegion: [],
   total,
   unknownModels: [],
@@ -211,7 +211,7 @@ const result = (total: Totals): AggregateResult => ({
 });
 
 test("renderJson adds a compare key only when there is a comparison", () => {
-  const options = { byModel: false, since: null };
+  const options = { groupBy: null, since: null };
 
   assert.equal("compare" in JSON.parse(renderJson(result(totals(1)), options)), false);
   assert.equal("compare" in JSON.parse(renderJson(result(totals(1)), { ...options, compare: null })), false);
@@ -235,7 +235,7 @@ test("a profile report adds the comparison across profiles to its JSON", () => {
     { profile: profile("two"), region: "global", pricingFile: "pricing.config.json", result: result(totals(3)) },
   ];
 
-  const input = { byMonth: false, byModel: false, reports } as const;
+  const input = { byMonth: false, groupBy: null, reports } as const;
   const options = { since: null, json: true };
 
   const without = JSON.parse(renderProfileReports(input, options));

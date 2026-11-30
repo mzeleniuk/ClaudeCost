@@ -1,12 +1,21 @@
 import { sumTotals } from "../totals.ts";
 import { budgetJson } from "./budget.ts";
 import { compareJson } from "./compare.ts";
+import { renderProfilesCsv } from "./csv.ts";
 import { COST_COLUMNS, formatJson, renderGrid, roundCost } from "./format.ts";
 import { buildUsageProfile } from "./json.ts";
 import { buildMonthlyProfile } from "./monthlyJson.ts";
 import { renderMonthlyTable } from "./monthlyTable.ts";
 import { INDENT, headingLines, noteLines, renderTable } from "./table.ts";
-import type { AggregateResult, BudgetReport, CompareReport, MonthlyResult, Profile, PricingSummary } from "../types.ts";
+import type {
+  AggregateResult,
+  BudgetReport,
+  CompareReport,
+  Grouping,
+  MonthlyResult,
+  Profile,
+  PricingSummary,
+} from "../types.ts";
 
 // One profile's scan, ready to print.
 export interface ProfileReport<R extends PricingSummary> {
@@ -25,21 +34,24 @@ function buildProfilesUsage(
   {
     budget,
     compare,
-    byModel,
+    groupBy,
     since,
-  }: { budget?: BudgetReport | null; compare?: CompareReport | null; byModel: boolean; since: Date | null },
+  }: { budget?: BudgetReport | null; compare?: CompareReport | null; groupBy: Grouping | null; since: Date | null },
 ) {
   return {
     ...(budget && { budget: budgetJson(budget) }),
     ...(compare && { compare: compareJson(compare) }),
     generatedAt: new Date().toISOString(),
     since: since ? since.toISOString() : null,
-    groupedBy: byModel ? "model" : "none",
+    groupedBy: groupBy ?? "none",
+    ...(groupBy === "day" && {
+      skippedUndated: reports.reduce((sum, report) => sum + report.result.skippedUndated, 0),
+    }),
     profiles: reports.map(({ profile, region, result }) => ({
       name: profile.name,
       dir: profile.dir,
       region,
-      ...buildUsageProfile(result, { byModel }),
+      ...buildUsageProfile(result, { groupBy }),
     })),
     total: profilesTotal(reports),
   };
@@ -67,32 +79,42 @@ function buildProfilesMonthly(
 
 /**
  * Every profile's scan. Monthly scans come from `aggregateByMonth`, and the
- * rest from `aggregate`, grouped by model when `byModel` is set.
+ * rest from `aggregate`, grouped by `groupBy` when it is set.
  */
 export type ProfileReports =
-  | { byMonth: false; byModel: boolean; reports: ProfileReport<AggregateResult>[] }
+  | { byMonth: false; groupBy: Grouping | null; reports: ProfileReport<AggregateResult>[] }
   | { byMonth: true; reports: ProfileReport<MonthlyResult>[] };
 
 /**
  * One section per profile, then a total across all of them.
  * The reconciliation note is printed once, after the grand total.
+ * With `csv`, one table with a profile column and no total row.
  */
 export function renderProfileReports(
   input: ProfileReports,
   {
     since,
     json,
+    csv = false,
     budget,
     compare,
-  }: { since: Date | null; json: boolean; budget?: BudgetReport | null; compare?: CompareReport | null },
+  }: {
+    since: Date | null;
+    json: boolean;
+    csv?: boolean;
+    budget?: BudgetReport | null;
+    compare?: CompareReport | null;
+  },
 ) {
   const { reports } = input;
+
+  if (csv) return renderProfilesCsv(input);
 
   if (json) {
     return formatJson(
       input.byMonth
         ? buildProfilesMonthly(input.reports, { budget, since })
-        : buildProfilesUsage(input.reports, { budget, compare, byModel: input.byModel, since }),
+        : buildProfilesUsage(input.reports, { budget, compare, groupBy: input.groupBy, since }),
     );
   }
 
@@ -107,7 +129,7 @@ export function renderProfileReports(
 
   const sections = input.byMonth
     ? input.reports.map((report) => renderMonthlyTable(report.result, sectionOptions(report)))
-    : input.reports.map((report) => renderTable(report.result, { ...sectionOptions(report), byModel: input.byModel }));
+    : input.reports.map((report) => renderTable(report.result, { ...sectionOptions(report), groupBy: input.groupBy }));
 
   const [summary] = renderGrid(
     [

@@ -1,6 +1,15 @@
 import { sortedMonths } from "../aggregate.ts";
 import { bold, byCostDesc, dim, fmtNum, fmtUSD, renderGrid } from "./format.ts";
-import { EMPTY_LINE, INDENT, archiveLines, headingLines, noteLines, scopeLine, warningLines } from "./table.ts";
+import {
+  EMPTY_LINE,
+  INDENT,
+  archiveLines,
+  headingLines,
+  noteLines,
+  scopeLine,
+  undatedLines,
+  warningLines,
+} from "./table.ts";
 import type { MonthlyResult, ReportOptions } from "../types.ts";
 
 // "2025-01" as "January 2025".
@@ -41,12 +50,7 @@ export function renderMonthlyTable(
       `${INDENT}${bold(`All months  ${fmtUSD(total.costUSD)}`)}  ${dim(`${fmtNum(total.messages)} messages`)}`,
     );
 
-  if (skippedUndated > 0) {
-    lines.push(
-      `${INDENT}${dim(`Skipped ${skippedUndated} message(s) without a timestamp. They are not in any total.`)}`,
-    );
-  }
-
+  lines.push(...undatedLines(skippedUndated));
   lines.push(...archiveLines(result));
   lines.push(...warningLines(result, { region, pricingFile }));
 

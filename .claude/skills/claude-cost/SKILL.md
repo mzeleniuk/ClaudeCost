@@ -21,6 +21,8 @@ Pick flags from the question:
 | Last week, last 30 days       | `--since 7d`, `--since 30d`     |
 | Since a date                  | `--since 2026-10-15`            |
 | Last month, or month by month | `--by-month`                    |
+| Which project costs the most  | `--by-project`                  |
+| Day by day                    | `--by-day`                      |
 | All time                      | no flags                        |
 | A chart, a visual overview    | `--dashboard`                   |
 | Projected total for the month | `--forecast`                    |
@@ -37,6 +39,10 @@ There is no end-date flag. For "last month", run `--by-month` and read that mont
 `--compare previous` adds a block under the table that sets the period against the one before it, or a `compare` key in `--json`. It needs `--since` or `--monthly`. For `--monthly` the previous period is the same stretch of the last month, up to the same day and time, so say "so far this month" and not "last month's total". Add `--by-model` to see which model drove the change. It cannot be combined with `--by-month` or `--dashboard`.
 
 Add `--json` when you need to compare or add up numbers yourself. Otherwise the table is short enough to show as is.
+
+`--by-project` and `--by-day` break the totals down by project or by local day. Use one of `--by-model`, `--by-project`, `--by-day` and `--by-month` at a time, and none of them with `--compare` or `--dashboard`. With `--by-day`, messages without a timestamp are left out of every day, so the days may add up to less than the total without a grouping. The output says how many.
+
+`--csv` prints CSV for a spreadsheet. Offer it when the user wants to open the numbers in one. It has no total row, and its warnings go to stderr. Do not use it to answer a question yourself, because `--json` carries more.
 
 ## Reading the output
 

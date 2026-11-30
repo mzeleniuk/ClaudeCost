@@ -38,8 +38,11 @@ claude-cost --help
 claude-cost                         # all-time total
 claude-cost --backup ~/backups      # copy the usage store to a new folder
 claude-cost --budget 200            # warn when this month's spend passes $200
+claude-cost --by-day                # per-day breakdown
 claude-cost --by-model              # per-model breakdown
 claude-cost --by-month              # per-month, per-model history (all time)
+claude-cost --by-project            # per-project breakdown
+claude-cost --csv                   # CSV for a spreadsheet
 claude-cost --dashboard             # write data/dashboard.html, print its link
 claude-cost --dir ~/.claude/projects
 claude-cost --forecast              # project this month's total from the pace so far
@@ -88,7 +91,7 @@ The page opens on the last 30 days. When none of your usage falls in them, it op
 
 The `spent` tile is followed by a "vs previous" tile for the 7, 30 and 90 day ranges and for the month. It sets the range against the period of equal length before it, or against the same days of the previous month for the month range. It shows the change in percent and what the earlier period cost. It is not shown for `all`, when the earlier period has no spend, or when the data does not reach back to the start of the earlier period. `--since` can cut the data short of that.
 
-`--dashboard` cannot be combined with `--json`, `--by-model`, `--by-month`, `--monthly` or `--compare`. `--out` needs `--dashboard`.
+`--dashboard` cannot be combined with `--json`, `--csv`, `--by-model`, `--by-project`, `--by-day`, `--by-month`, `--monthly` or `--compare`. `--out` needs `--dashboard`.
 
 ## Flags
 
@@ -97,8 +100,11 @@ The `spent` tile is followed by a "vs previous" tile for the 7, 30 and 90 day ra
 | `--since`         | `7d`, `24h`, `90m`, `2w`, `today`, or a date (see below)          |
 | `--monthly`       | Since the start of the current month (local time)                 |
 | `--by-month`      | Per-month, per-model breakdown across all history                 |
-| `--by-model`      | Break totals down per model. Not with `--by-month`.               |
+| `--by-model`      | Break totals down per model. Not with another `--by-*` flag.      |
+| `--by-project`    | Break totals down per project. See below.                         |
+| `--by-day`        | Break totals down per local day. See below.                       |
 | `--json`          | Output JSON instead of a table                                    |
+| `--csv`           | Output CSV instead of a table. See below.                         |
 | `--dashboard`     | Write an HTML dashboard. See [Dashboard](#dashboard).             |
 | `--out`           | Where `--dashboard` writes. Default: `dashboard.html` in `data/`. |
 | `--dir`           | Override transcript directory. Ignores `profiles.config.json`.    |
@@ -116,6 +122,32 @@ The `spent` tile is followed by a "vs previous" tile for the 7, 30 and 90 day ra
 `--monthly` filters to the current month only. `--by-month` shows every month in your transcripts, each with a per-model breakdown, so it can't be combined with `--by-model`.
 
 `--since` takes a date as `YYYY-MM-DD`, which means local midnight. Add a time as `YYYY-MM-DDTHH:MM`, with optional seconds, to start at that local time. Add `Z` or an offset such as `+02:00` to give the time in another zone. Anything else is rejected, including impossible dates such as `2025-02-30`.
+
+## Group by project or day, and CSV
+
+`--by-model`, `--by-project`, `--by-day` and `--by-month` each break the totals down one way, so use one at a time. `--by-month` already splits every month by model.
+
+`--by-project` lists each project, highest cost first. A project is the folder a transcript sits in under the `projects` directory. Names match the dashboard. A project shows the last part of its working directory when that directory still exists. Otherwise it shows the folder name, shortened the way the dashboard shortens it. Two projects with the same name are listed as `app (-Users-me-app)` and `app (-Users-me-work-app)`, so their costs are never added together.
+
+`--by-day` lists each local day, oldest first, and skips days with no usage. A message without a timestamp cannot go on a day, so it is left out of every row and of the total. The table prints the count, and `--json` reports it as `skippedUndated`.
+
+`--json` reports a grouping under `byModel`, `byProject` or `byDay`, and `groupedBy` names the one in use.
+
+`--csv` prints CSV instead of a table. It works with every grouping, with `--by-month` and with profiles:
+
+```csv
+day,input_tokens,output_tokens,cache_write_tokens,cache_read_tokens,messages,cost_usd
+2026-09-15,1000000,1000000,0,0,2,3
+2026-09-16,3000000,0,0,0,2,3
+```
+
+The first column is `model`, `project` or `day`, or `month` and `model` with `--by-month`. With profiles, a `profile` column comes first. Costs are in USD, rounded to six decimals. There is no total row, so a spreadsheet sums a column to the total, and there is no row for the total across profiles.
+
+Only the CSV goes to stdout. Warnings still go to stderr, including unpriced models, unreadable lines, a passed budget, models the endpoint does not offer, usage kept from deleted transcripts and messages left out for lack of a timestamp. `--strict` exits with status 1 for the same reasons as before. The CSV has no budget block.
+
+A project name that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe, so a spreadsheet does not run it as a formula.
+
+`--csv` cannot be combined with `--json`, `--dashboard` or `--compare`. `--by-project` and `--by-day` cannot be combined with `--dashboard` or `--compare`.
 
 ## Region
 
@@ -279,7 +311,7 @@ A `--json` report gets a `compare` key. `until` is exclusive, and the current pe
 
 The previous period is a second scan, which the usage store keeps fast. With `--no-cache` the run reads every transcript twice. Usage in the previous period is priced like the rest, so a model that only the previous period used and the pricing file lacks gets the same warning, and `--strict` exits with status 1. This differs from the other reports, where usage before `--since` does not count.
 
-`--compare` cannot be combined with `--by-month`, which already lists every month, or with `--dashboard`, which has its own comparison. See [Dashboard](#dashboard).
+`--compare` cannot be combined with `--by-month`, which already lists every month, with `--by-project`, `--by-day` or `--csv`, or with `--dashboard`, which has its own comparison. See [Dashboard](#dashboard).
 
 ## Unreadable transcript lines
 

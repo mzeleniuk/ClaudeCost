@@ -8,6 +8,7 @@ import { parseCompare, periodUsage, previousPeriod } from "./compare.ts";
 import { readEvents } from "./events.ts";
 import { emptyParseStats } from "./parse.ts";
 import { loadPricing, priceForModel } from "./pricing.ts";
+import { labelProjects, projectFolderOf } from "./projectGroups.ts";
 import { loadProfiles } from "./profiles.ts";
 import { REGIONS, validateRegion } from "./regions.ts";
 import { loadSettings } from "./settings.ts";
@@ -18,6 +19,7 @@ import { fileLink, summarizeDashboard, summarizeTokens, writeDashboardFile } fro
 import { renderDashboard } from "./dashboard/render.ts";
 import { budgetLines, overBudgetMessages, paceMessages } from "./report/budget.ts";
 import { compareLines } from "./report/compare.ts";
+import { csvNotes, renderMonthlyCsv, renderUsageCsv } from "./report/csv.ts";
 import { renderJson } from "./report/json.ts";
 import { renderMonthlyJson } from "./report/monthlyJson.ts";
 import { renderMonthlyTable } from "./report/monthlyTable.ts";
@@ -36,6 +38,7 @@ import type {
   AggregateResult,
   BudgetReport,
   CompareReport,
+  Grouping,
   MonthlyResult,
   ParseStats,
   Period,
@@ -64,7 +67,17 @@ OPTIONS
   --monthly           Only include activity since the start of the current month.
   --by-month          Break down totals per month and per model (all history).
   --by-model          Break down totals per model. Not needed with --by-month.
+  --by-project        Break down totals per project, the folder a transcript
+                      sits in. Names match the dashboard.
+  --by-day            Break down totals per local day, oldest first. Messages
+                      without a timestamp are left out and counted.
+                      Use one of --by-model, --by-project, --by-day and
+                      --by-month. They cannot be combined.
   --json              Output machine-readable JSON instead of a table.
+  --csv               Output CSV instead of a table, one row per group with
+                      no total row, so a spreadsheet can sum a column. Warnings
+                      stay on stderr. Not with --json, --dashboard or
+                      --compare.
   --dashboard         Write an HTML dashboard of all your usage to one file.
                       It works offline and filters in the browser. It lists
                       project names and spend, so keep it private.
@@ -158,10 +171,21 @@ interface Scan {
   store: StoreMode;
 }
 
-// Scan transcripts in `dirs`, drop duplicate snapshots and total them, grouped by model on request.
-async function collectUsage(dirs: string[], { pricing, since, until, store }: Scan, byModel: boolean) {
+// Scan transcripts in `dirs`, drop duplicate snapshots and total them, grouped by model, project or day on request.
+async function collectUsage(dirs: string[], { pricing, since, until, store }: Scan, groupBy: Grouping | null) {
   const parse = emptyParseStats();
-  return aggregate(await readEvents(dirs, store, parse), { pricing, since, until, byModel, parse });
+
+  const result = await aggregate(await readEvents(dirs, store, parse), {
+    pricing,
+    since,
+    until,
+    groupBy,
+    projectOf: groupBy === "project" ? projectFolderOf(dirs) : undefined,
+    parse,
+  });
+
+  // Groups are keyed by project folder until here, so two folders with one label stay apart.
+  return groupBy === "project" ? { ...result, groups: labelProjects(result.groups) } : result;
 }
 
 // Scan transcripts in `dirs`, drop duplicate snapshots and total them per month and model.
@@ -195,22 +219,26 @@ interface Origin {
 function renderUsage(
   result: AggregateResult,
   {
-    byModel,
+    groupBy,
     since,
     region,
     pricingFile,
     json,
+    csv,
     budget,
     compare,
   }: Origin & {
-    byModel: boolean;
+    groupBy: Grouping | null;
     since: Date | null;
     json: boolean;
+    csv: boolean;
     budget: BudgetReport | null;
     compare: CompareReport | null;
   },
 ) {
-  const opts = { byModel, since, region, pricingFile };
+  const opts = { groupBy, since, region, pricingFile };
+
+  if (csv) return renderUsageCsv(result, { groupBy });
   return json ? renderJson(result, { ...opts, budget, compare }) : renderTable(result, opts);
 }
 
@@ -221,10 +249,13 @@ function renderMonthly(
     region,
     pricingFile,
     json,
+    csv,
     budget,
-  }: Origin & { since: Date | null; json: boolean; budget: BudgetReport | null },
+  }: Origin & { since: Date | null; json: boolean; csv: boolean; budget: BudgetReport | null },
 ) {
   const opts = { since, region, pricingFile };
+
+  if (csv) return renderMonthlyCsv(result);
   return json ? renderMonthlyJson(result, { ...opts, budget }) : renderMonthlyTable(result, opts);
 }
 
@@ -338,7 +369,10 @@ async function collectCompare(
   const scans = [];
 
   for (const { dirs, pricing, pricingFile } of sources) {
-    scans.push({ pricingFile, result: await collectUsage(dirs, { pricing, ...periods.previous, store }, byModel) });
+    scans.push({
+      pricingFile,
+      result: await collectUsage(dirs, { pricing, ...periods.previous, store }, byModel ? "model" : null),
+    });
   }
 
   return {
@@ -441,9 +475,16 @@ function unpricedOf({ pricingFile, result }: { pricingFile: string; result: Pric
  * Warn on stderr about models priced at $0, transcript lines that could not
  * be read and a month's spend over the budget. Returns the exit status: 1
  * when `strict` is set and there is any of the three, otherwise 0. A forecast
- * above the budget only warns, because the budget is not exceeded yet.
+ * above the budget only warns, because the budget is not exceeded yet. `notes`
+ * are further warnings that never fail the run.
  */
-function reportWarnings(entries: Unpriced[], scans: ParseStats[], strict: boolean, budget: BudgetReport | null) {
+function reportWarnings(
+  entries: Unpriced[],
+  scans: ParseStats[],
+  strict: boolean,
+  budget: BudgetReport | null,
+  notes: string[] = [],
+) {
   const skipped = skippedMessage(scans, { strict });
 
   const problems = [
@@ -452,7 +493,7 @@ function reportWarnings(entries: Unpriced[], scans: ParseStats[], strict: boolea
     ...overBudgetMessages(budget, { strict }),
   ];
 
-  for (const line of [...problems, ...paceMessages(budget)]) console.error(line);
+  for (const line of [...problems, ...notes, ...paceMessages(budget)]) console.error(line);
   return strict && problems.length ? 1 : 0;
 }
 
@@ -462,9 +503,12 @@ export async function run(argv: string[]) {
     options: {
       backup: { type: "string" },
       budget: { type: "string" },
+      "by-day": { type: "boolean", default: false },
       "by-model": { type: "boolean", default: false },
       "by-month": { type: "boolean", default: false },
+      "by-project": { type: "boolean", default: false },
       compare: { type: "string" },
+      csv: { type: "boolean", default: false },
       dashboard: { type: "boolean", default: false },
       dir: { type: "string" },
       forecast: { type: "boolean", default: false },
@@ -509,10 +553,18 @@ export async function run(argv: string[]) {
     throw new Error("use either --monthly or --by-month, not both.");
   }
 
-  if (values["by-model"] && values["by-month"]) {
-    throw new Error(
-      "use either --by-model or --by-month, not both. --by-month already breaks each month down per model.",
-    );
+  const groupings = (["by-model", "by-project", "by-day", "by-month"] as const).filter((flag) => values[flag]);
+
+  if (groupings.length > 1) {
+    const [first, second] = groupings;
+    const hint =
+      second === "by-month" && first === "by-model" ? " --by-month already breaks each month down per model." : "";
+
+    throw new Error(`use either --${first} or --${second}, not both.${hint}`);
+  }
+
+  if (values.csv && values.json) {
+    throw new Error("use either --csv or --json, not both.");
   }
 
   if (values["no-cache"] && values["rebuild-cache"]) {
@@ -525,10 +577,18 @@ export async function run(argv: string[]) {
     if (values["by-month"]) {
       throw new Error("use either --compare or --by-month, not both. --by-month already lists every month.");
     }
+
+    for (const flag of ["by-project", "by-day"] as const) {
+      if (values[flag]) throw new Error(`use either --compare or --${flag}, not both. --compare reads per model.`);
+    }
+
+    if (values.csv) {
+      throw new Error("use either --compare or --csv, not both. A CSV table has no place for the comparison.");
+    }
   }
 
   if (values.dashboard) {
-    const conflicts = ["json", "by-model", "by-month", "monthly", "compare"] as const;
+    const conflicts = ["json", "csv", "by-model", "by-project", "by-day", "by-month", "monthly", "compare"] as const;
 
     for (const flag of conflicts) {
       if (values[flag]) {
@@ -543,7 +603,15 @@ export async function run(argv: string[]) {
     throw new Error("--out needs --dashboard.");
   }
 
-  const byModel = values["by-model"];
+  const groupBy: Grouping | null = values["by-model"]
+    ? "model"
+    : values["by-project"]
+      ? "project"
+      : values["by-day"]
+        ? "day"
+        : null;
+
+  const byModel = groupBy === "model";
   const byMonth = values["by-month"];
   const now = new Date();
   const since = values.monthly ? startOfMonth(now) : parseSince(values.since, now);
@@ -581,12 +649,13 @@ export async function run(argv: string[]) {
   const reportStore: StoreMode = budget ? { ...store, rebuild: false } : store;
 
   // A text report is followed by the compare and budget blocks. A JSON report has them inside.
+  // CSV has neither, and over a budget it still warns on stderr.
   const printBudget = () => {
-    if (budget && !values.json) print(budgetLines(budget).join("\n"));
+    if (budget && !values.json && !values.csv) print(budgetLines(budget).join("\n"));
   };
 
   const printCompare = (compared: Compared | null) => {
-    if (compared && !values.json) print(compareLines(compared.report).join("\n"));
+    if (compared && !values.json && !values.csv) print(compareLines(compared.report).join("\n"));
   };
 
   if (values.dashboard) {
@@ -638,8 +707,11 @@ export async function run(argv: string[]) {
         })
       : null;
 
+  // A table and a JSON report carry these notes themselves. A CSV report cannot, so it warns on stderr.
+  const notesFor = (scans: Parameters<typeof csvNotes>[0]) => (values.csv ? csvNotes(scans) : []);
+
   if (profiles) {
-    const options = { since, json: values.json, budget };
+    const options = { since, json: values.json, csv: values.csv, budget };
 
     if (byMonth) {
       const reports = await collectProfileReports(profiles, sourceFlags, (dirs, pricing) =>
@@ -654,16 +726,17 @@ export async function run(argv: string[]) {
         reports.map((report) => report.result.parse),
         values.strict,
         budget,
+        notesFor(reports),
       );
     }
 
     const reports = await collectProfileReports(profiles, sourceFlags, (dirs, pricing) =>
-      collectUsage(dirs, scanOf(pricing), byModel),
+      collectUsage(dirs, scanOf(pricing), groupBy),
     );
 
     const compared = await compareWith(reports.map((report) => report.result));
 
-    print(renderProfileReports({ byMonth: false, byModel, reports }, { ...options, compare: compared?.report }));
+    print(renderProfileReports({ byMonth: false, groupBy, reports }, { ...options, compare: compared?.report }));
     printCompare(compared);
     printBudget();
 
@@ -672,12 +745,13 @@ export async function run(argv: string[]) {
       reports.map((report) => report.result.parse),
       values.strict,
       budget,
+      notesFor(reports),
     );
   }
 
   const { region, pricingFile, pricing } = resolveSource({ profile: null, ...sourceFlags });
   const dirs = resolveTranscriptDirs(values.dir);
-  const origin = { region, pricingFile, since, json: values.json, budget };
+  const origin = { region, pricingFile, since, json: values.json, csv: values.csv, budget };
 
   if (byMonth) {
     const result = await collectMonthly(dirs, scanOf(pricing));
@@ -685,13 +759,19 @@ export async function run(argv: string[]) {
     print(renderMonthly(result, origin));
     printBudget();
 
-    return reportWarnings([unpricedOf({ pricingFile, result })], [result.parse], values.strict, budget);
+    return reportWarnings(
+      [unpricedOf({ pricingFile, result })],
+      [result.parse],
+      values.strict,
+      budget,
+      notesFor([{ region, result }]),
+    );
   }
 
-  const result = await collectUsage(dirs, scanOf(pricing), byModel);
+  const result = await collectUsage(dirs, scanOf(pricing), groupBy);
   const compared = await compareWith([result]);
 
-  print(renderUsage(result, { ...origin, byModel, compare: compared?.report ?? null }));
+  print(renderUsage(result, { ...origin, groupBy, compare: compared?.report ?? null }));
   printCompare(compared);
   printBudget();
 
@@ -700,5 +780,6 @@ export async function run(argv: string[]) {
     [result.parse],
     values.strict,
     budget,
+    notesFor([{ region, result }]),
   );
 }

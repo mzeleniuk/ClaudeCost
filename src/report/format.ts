@@ -1,6 +1,6 @@
 import { styleText } from "node:util";
 
-import type { Totals } from "../types.ts";
+import type { Grouping, Totals } from "../types.ts";
 
 // styleText drops the escape codes when stdout is not a color terminal,
 // and honors NO_COLOR and FORCE_COLOR.
@@ -70,6 +70,10 @@ function shareBar(share: number) {
 export const byCostDesc = (rows: [string, Totals][]) => {
   return [...rows].sort(([, a], [, b]) => b.costUSD - a.costUSD);
 };
+
+// A report's groups in listing order: days oldest first, the rest dearest first.
+export const orderedGroups = (groups: Map<string, Totals>, groupBy: Grouping | null): [string, Totals][] =>
+  groupBy === "day" ? [...groups].sort(([a], [b]) => a.localeCompare(b)) : byCostDesc([...groups]);
 
 /**
  * Borderless, right-aligned tables. Every block shares one set of column

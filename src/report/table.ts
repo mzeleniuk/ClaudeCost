@@ -1,7 +1,7 @@
 import { DEFAULT_REGION, describeRegion } from "../regions.ts";
 import { formatLocalDateTime } from "../since.ts";
-import { bold, byCostDesc, dim, renderGrid, warn } from "./format.ts";
-import type { AggregateResult, PricingSummary, ReportOptions } from "../types.ts";
+import { bold, dim, orderedGroups, renderGrid, warn } from "./format.ts";
+import type { AggregateResult, Grouping, PricingSummary, ReportOptions } from "../types.ts";
 
 export const RECONCILE_NOTE = "Approximate. Reconcile with your GCP Billing export.";
 
@@ -62,6 +62,12 @@ export function archiveLines({ archivedTranscripts }: Pick<PricingSummary, "arch
   return [`${INDENT}${dim(`Includes ${archivedTranscripts} deleted transcript(s) kept in the usage store.`)}`];
 }
 
+// A note when messages without a timestamp were left out of the totals.
+export function undatedLines(skippedUndated: number): string[] {
+  if (skippedUndated <= 0) return [];
+  return [`${INDENT}${dim(`Skipped ${skippedUndated} message(s) without a timestamp. They are not in any total.`)}`];
+}
+
 export const EMPTY_LINE = `${INDENT}${dim("No activity in this period.")}`;
 
 export const noteLines = (text: string = RECONCILE_NOTE) => ["", `  ${dim(text)}`];
@@ -69,16 +75,29 @@ export const noteLines = (text: string = RECONCILE_NOTE) => ["", `  ${dim(text)}
 // Text report for `aggregate` results.
 export function renderTable(
   result: AggregateResult,
-  { byModel, since, title, subtitle, region, pricingFile, showNote = true }: ReportOptions & { byModel: boolean },
+  {
+    groupBy,
+    since,
+    title,
+    subtitle,
+    region,
+    pricingFile,
+    showNote = true,
+  }: ReportOptions & { groupBy: Grouping | null },
 ) {
   const { groups, total } = result;
-  const [grid] = renderGrid([byModel ? { rows: byCostDesc([...groups]), total } : { rows: [["all models", total]] }]);
+
+  const [grid] = renderGrid(
+    [groupBy ? { rows: orderedGroups(groups, groupBy), total } : { rows: [["all models", total]] }],
+    { label: groupBy ?? "model" },
+  );
 
   const lines = [
     ...headingLines(title, subtitle),
     scopeLine(since, region),
     "",
     ...(total.messages ? grid.map((line) => INDENT + line) : [EMPTY_LINE]),
+    ...undatedLines(result.skippedUndated),
     ...archiveLines(result),
     ...warningLines(result, { region, pricingFile }),
   ];

@@ -1,10 +1,11 @@
 import { emptyParseStats } from "./parse.ts";
 import { priceForModel, computeCost } from "./pricing.ts";
-import { monthKey } from "./since.ts";
+import { dayKey, monthKey } from "./since.ts";
 import { addUsage, emptyTotals } from "./totals.ts";
 
 import type {
   AggregateResult,
+  Grouping,
   MonthTotals,
   MonthlyResult,
   ParseStats,
@@ -77,23 +78,57 @@ async function sumEvents(
   };
 }
 
-// Aggregate usage events into totals, optionally grouped by model.
+// The group an event belongs to, or null when it has none and is skipped.
+function groupKeyFor(groupBy: Grouping, projectOf: ((event: UsageEvent) => string) | undefined) {
+  if (groupBy === "model") return (event: UsageEvent) => event.model;
+  if (groupBy === "day") return (event: UsageEvent) => dayKey(event.ts);
+  if (!projectOf) throw new Error("grouping by project needs projectOf.");
+
+  return projectOf;
+}
+
+/**
+ * Aggregate usage events into totals, optionally grouped by model, project or
+ * local day. `projectOf` names an event's project, and grouping by project
+ * needs it. Grouping by day skips events without a timestamp and counts them
+ * in `skippedUndated`.
+ */
 export async function aggregate(
   events: Events,
   {
     pricing,
     since = null,
     until = null,
-    byModel = false,
+    groupBy = null,
+    projectOf,
     parse = emptyParseStats(),
-  }: { pricing: PricingTable; since?: Date | null; until?: Date | null; byModel?: boolean; parse?: ParseStats },
+  }: {
+    pricing: PricingTable;
+    since?: Date | null;
+    until?: Date | null;
+    groupBy?: Grouping | null;
+    projectOf?: (event: UsageEvent) => string;
+    parse?: ParseStats;
+  },
 ): Promise<AggregateResult> {
   const groups: Map<string, Totals> = new Map();
-  const summary = await sumEvents(events, { pricing, since, until, parse }, (event) =>
-    byModel ? [getOrInit(groups, event.model, emptyTotals)] : [],
-  );
+  const keyOf = groupBy && groupKeyFor(groupBy, projectOf);
+  let skippedUndated = 0;
 
-  return { groups, ...summary };
+  const summary = await sumEvents(events, { pricing, since, until, parse }, (event) => {
+    if (!keyOf) return [];
+
+    const key = keyOf(event);
+
+    if (key == null) {
+      skippedUndated += 1;
+      return null;
+    }
+
+    return [getOrInit(groups, key, emptyTotals)];
+  });
+
+  return { groups, skippedUndated, ...summary };
 }
 
 /**

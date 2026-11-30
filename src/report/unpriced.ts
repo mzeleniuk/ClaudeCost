@@ -1,6 +1,35 @@
+// The models a scan used that the endpoint of `region` does not offer.
+export interface NotInRegion {
+  region: string;
+  models: string[];
+}
+
 export interface Unpriced {
   pricingFile: string;
   models: string[];
+}
+
+/**
+ * One stderr warning for each region with models its endpoint does not offer.
+ * A table and a JSON report list these themselves. A CSV report cannot, so it
+ * warns here. Profiles that share a region share a line.
+ */
+export function notInRegionMessages(entries: NotInRegion[]): string[] {
+  const byRegion: Map<string, Set<string>> = new Map();
+
+  for (const { region, models } of entries) {
+    const listed = byRegion.get(region) ?? new Set<string>();
+
+    for (const model of models) listed.add(model);
+    byRegion.set(region, listed);
+  }
+
+  return [...byRegion]
+    .filter(([, listed]) => listed.size)
+    .map(
+      ([region, listed]) =>
+        `claude-cost: warning: not offered at the ${region} endpoint, priced at ${region} rates anyway, so check your region setting: ${[...listed].join(", ")}`,
+    );
 }
 
 /**

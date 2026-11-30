@@ -1,23 +1,39 @@
 import { budgetJson } from "./budget.ts";
 import { compareJson } from "./compare.ts";
-import { formatJson, roundCost } from "./format.ts";
+import { formatJson, orderedGroups, roundCost } from "./format.ts";
 import { skippedLines } from "./skipped.ts";
-import type { AggregateResult, BudgetReport, CompareReport } from "../types.ts";
+import type { AggregateResult, BudgetReport, CompareReport, Grouping } from "../types.ts";
+
+// The JSON key that holds the totals of each grouping.
+const GROUP_KEYS = { model: "byModel", project: "byProject", day: "byDay" } as const;
+
+/**
+ * The totals per group under the key for the grouping, and the messages
+ * grouping by day left out for lack of a timestamp. Models keep the order the
+ * scan met them in. Projects come dearest first and days oldest first.
+ */
+function groupedJson({ groups, skippedUndated }: AggregateResult, groupBy: Grouping | null) {
+  if (!groupBy) return {};
+
+  const rows = groupBy === "model" ? [...groups] : orderedGroups(groups, groupBy);
+
+  return {
+    [GROUP_KEYS[groupBy]]: Object.fromEntries(rows.map(([name, totals]) => [name, roundCost(totals)])),
+    ...(groupBy === "day" && { skippedUndated }),
+  };
+}
 
 // Totals for one scan, without the report envelope.
-export function buildUsageProfile(
-  { archivedTranscripts, groups, notInRegion, parse, total, unknownModels }: AggregateResult,
-  { byModel }: { byModel: boolean },
-) {
+export function buildUsageProfile(result: AggregateResult, { groupBy }: { groupBy: Grouping | null }) {
+  const { archivedTranscripts, notInRegion, parse, total, unknownModels } = result;
+
   return {
     archivedTranscripts,
     notInRegion,
     skippedLines: skippedLines(parse),
     total: roundCost(total),
     unknownModels,
-    ...(byModel && {
-      byModel: Object.fromEntries([...groups].map(([model, totals]) => [model, roundCost(totals)])),
-    }),
+    ...groupedJson(result, groupBy),
   };
 }
 
@@ -27,31 +43,34 @@ export function renderJson(
   {
     budget,
     compare,
-    byModel,
+    groupBy,
     since,
     region,
   }: {
     budget?: BudgetReport | null;
     compare?: CompareReport | null;
-    byModel: boolean;
+    groupBy: Grouping | null;
     since: Date | null;
     region?: string;
   },
 ) {
-  const profile = buildUsageProfile(result, { byModel });
+  const { archivedTranscripts, notInRegion, skippedLines, total, unknownModels, ...grouped } = buildUsageProfile(
+    result,
+    { groupBy },
+  );
 
   return formatJson({
     ...(budget && { budget: budgetJson(budget) }),
     ...(compare && { compare: compareJson(compare) }),
-    archivedTranscripts: profile.archivedTranscripts,
+    archivedTranscripts,
     generatedAt: new Date().toISOString(),
-    groupedBy: byModel ? "model" : "none",
-    notInRegion: profile.notInRegion,
+    groupedBy: groupBy ?? "none",
+    notInRegion,
     region,
     since: since ? since.toISOString() : null,
-    skippedLines: profile.skippedLines,
-    total: profile.total,
-    unknownModels: profile.unknownModels,
-    ...(byModel && { byModel: profile.byModel }),
+    skippedLines,
+    total,
+    unknownModels,
+    ...grouped,
   });
 }

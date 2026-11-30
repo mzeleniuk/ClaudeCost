@@ -121,11 +121,16 @@ export interface PricingSummary {
   parse: ParseStats;
 }
 
+// What a report breaks its totals down by. null reports one total.
+export type Grouping = "model" | "project" | "day";
+
 /**
- * Result of `aggregate`. `groups` is keyed by model and is empty unless the
- * report was grouped by model.
+ * Result of `aggregate`. `groups` is keyed by model name, project label or
+ * local "YYYY-MM-DD" day, and is empty unless the report was grouped.
+ * `skippedUndated` counts the events grouping by day left out because they
+ * have no timestamp. It is 0 for every other grouping.
  */
-export type AggregateResult = PricingSummary & { groups: Map<string, Totals> };
+export type AggregateResult = PricingSummary & { groups: Map<string, Totals>; skippedUndated: number };
 
 export interface MonthTotals {
   models: Map<string, Totals>;
