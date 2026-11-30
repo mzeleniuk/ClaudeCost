@@ -203,6 +203,7 @@ test("matches dated, Bedrock and context-suffixed model IDs", () => {
     ["us.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-sonnet-4-5"],
     ["claude-sonnet-4-5[1m]", "claude-sonnet-4-5"],
     ["claude-haiku-4-5@20251001", "claude-haiku-4-5"],
+    ["claude-fable-5-2", "claude-fable-5-2"],
     ["claude-fable-5-1", "claude-fable-5-1"],
     ["claude-fable-5", "claude-fable-5"],
   ];
@@ -210,6 +211,23 @@ test("matches dated, Bedrock and context-suffixed model IDs", () => {
   for (const [model, key] of cases) {
     assert.equal(priceForModel(pricing, model), pricing[key], model);
   }
+});
+
+test("fable 5.2 has its own rates, separate from fable 5.1", () => {
+  const fable52 = priceForModel(loadPricing(), "claude-fable-5-2");
+
+  assert.equal(fable52.input, 8);
+  assert.equal(fable52.output, 40);
+  assert.equal(fable52.cacheWrite, 10);
+  assert.equal(fable52.cacheWrite1h, 16);
+  assert.equal(fable52.cacheRead, 0.2);
+  assert.equal(fable52.longContext, undefined);
+  assert.equal(priceForModel(loadPricing(), "claude-fable-5-1").input, 10);
+
+  const us = priceForModel(loadPricing(undefined, "us"), "claude-fable-5-2");
+  assert.equal(us._notInRegion, undefined);
+  assert.ok(Math.abs(us.input - 8.8) < 1e-9);
+  assert.ok(Math.abs(us.cacheRead - 0.22) < 1e-9);
 });
 
 const haikuUsage = (input: number, cacheRead: number) => ({
