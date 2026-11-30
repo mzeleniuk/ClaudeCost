@@ -7,7 +7,7 @@ import path from "node:path";
 // what the installed claude-cost command starts, on the test fixtures.
 const root = path.resolve(import.meta.dirname, "..");
 const bin = path.join(root, "dist/bin/claude-cost.js");
-const base = ["--dir", path.join(root, "test/fixtures"), "--no-cache", "--region", "global"];
+const base = ["--dir", path.join(root, "test/fixtures"), "--no-cache", "--provider", "vertex", "--region", "global"];
 
 const table = execFileSync(process.execPath, [bin, ...base, "--by-model"], { encoding: "utf8" });
 if (!table.includes("claude-sonnet-4")) throw new Error(`the compiled CLI printed no usage:\n${table}`);

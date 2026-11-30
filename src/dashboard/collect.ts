@@ -3,7 +3,7 @@ import path from "node:path";
 import { costBreakdown, priceForModel } from "../pricing.ts";
 import { dayKey } from "../since.ts";
 import { createProjectDecoder } from "./projects.ts";
-
+import type { Provider } from "../providers.ts";
 import type { DashboardData, DashboardProject, PricingTable, UsageEvent } from "../types.ts";
 
 /**
@@ -12,12 +12,13 @@ import type { DashboardData, DashboardProject, PricingTable, UsageEvent } from "
  * each event its project and session.
  */
 export interface DashboardSource {
-  name: string;
-  region: string;
-  pricingFile: string;
-  pricing: PricingTable;
   dirs: string[];
   events: UsageEvent[];
+  name: string;
+  pricing: PricingTable;
+  pricingFile: string;
+  provider: Provider;
+  region: string;
 }
 
 export interface Cell {
@@ -298,8 +299,9 @@ export function collectDashboard(
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     since: since ? since.toISOString() : null,
     days,
-    profiles: sources.map(({ name, region, pricingFile }) => ({
+    profiles: sources.map(({ name, provider, region, pricingFile }) => ({
       name,
+      provider,
       region,
       pricingFile,
     })),

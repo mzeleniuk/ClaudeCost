@@ -10,7 +10,8 @@ import { emptyParseStats } from "./parse.ts";
 import { loadPricing, priceForModel } from "./pricing.ts";
 import { labelProjects, projectFolderOf } from "./projectGroups.ts";
 import { loadProfiles } from "./profiles.ts";
-import { REGIONS, validateRegion } from "./regions.ts";
+import { PROVIDERS, checkProviderRegion, validateProvider } from "./providers.ts";
+import { DEFAULT_REGION, REGIONS, validateRegion } from "./regions.ts";
 import { loadSettings } from "./settings.ts";
 import { monthKey, parseSince, startOfMonth } from "./since.ts";
 import { expandHome, resolveTranscriptDirs } from "./config.ts";
@@ -29,9 +30,9 @@ import { errorMessage } from "./validate.ts";
 import { renderTable } from "./report/table.ts";
 import { skippedMessage } from "./report/skipped.ts";
 import { unpricedMessages } from "./report/unpriced.ts";
-
 import type { DashboardSource } from "./dashboard/collect.ts";
 import type { StoreMode } from "./events.ts";
+import type { Provider } from "./providers.ts";
 import type { ProfileReport } from "./report/profiles.ts";
 import type { Unpriced } from "./report/unpriced.ts";
 import type {
@@ -54,7 +55,7 @@ const DEFAULT_PRICING_NAME = "pricing.config.json";
 const DEFAULT_DASHBOARD_NAME = "dashboard.html";
 
 const HELP = `
-claude-cost — approximate local cost tracking for Claude Code (Vertex AI)
+claude-cost — approximate local cost tracking for Claude Code (Vertex AI or the Claude API)
 
 USAGE
   claude-cost [options]
@@ -89,9 +90,13 @@ OPTIONS
                       Ignores profiles.config.json.
   --pricing <path>    Use a custom pricing JSON file.
                       Overrides any per-profile pricing file.
+  --provider <name>   Who bills your usage: ${PROVIDERS.join(", ")}. Default: vertex.
+                      Overrides the provider in settings.config.json and in
+                      profiles. Both use the rates in pricing.config.json.
   --region <name>     Vertex AI endpoint you call. Non-global endpoints
                       cost 10% more. Overrides the region in
-                      settings.config.json and in profiles.
+                      settings.config.json and in profiles. The anthropic
+                      provider has only the global endpoint.
                       ${REGIONS.join(", ")}
   --compare previous  Set the period --since or --monthly picks against the
                       period of the same length right before it, and print the
@@ -125,7 +130,8 @@ OPTIONS
 
 SETTINGS
   settings.config.json next to this program sets defaults. Copy
-  settings.config.example.json to get started. "region" defaults to global.
+  settings.config.example.json to get started. "provider" defaults to vertex
+  and "region" to global.
   "storeDir" defaults to the data folder next to this program. "budget" is a
   monthly limit in USD and is off unless set.
 
@@ -155,6 +161,7 @@ EXAMPLES
   claude-cost --budget 200 --forecast
   claude-cost --budget 200 --strict --since 7d
   claude-cost --region us --by-model
+  claude-cost --provider anthropic --monthly
   claude-cost --monthly --by-model
   claude-cost --since 7d --by-model
   claude-cost --since today --json
@@ -194,17 +201,17 @@ async function collectMonthly(dirs: string[], { pricing, since, store }: Scan) {
   return aggregateByMonth(await readEvents(dirs, store, parse), { pricing, since, parse });
 }
 
-// One report per profile, each scanned with the region and pricing file that profile resolves to.
+// One report per profile, each scanned with the provider, region and pricing file that profile resolves to.
 async function collectProfileReports<R extends PricingSummary>(
   profiles: Profile[],
-  flags: { pricingFlag: string | undefined; regionFlag: string | null; settings: { region: string } },
+  flags: SourceFlags,
   collect: (dirs: string[], pricing: PricingTable) => Promise<R>,
 ): Promise<ProfileReport<R>[]> {
   const reports = [];
 
   for (const profile of profiles) {
-    const { region, pricingFile, pricing } = resolveSource({ profile, ...flags });
-    reports.push({ profile, region, pricingFile, result: await collect([profile.projectsDir], pricing) });
+    const { provider, region, pricingFile, pricing } = resolveSource({ profile, ...flags });
+    reports.push({ profile, provider, region, pricingFile, result: await collect([profile.projectsDir], pricing) });
   }
 
   return reports;
@@ -212,6 +219,7 @@ async function collectProfileReports<R extends PricingSummary>(
 
 // Where a report came from and how it is labeled.
 interface Origin {
+  provider: Provider;
   region: string;
   pricingFile: string;
 }
@@ -221,6 +229,7 @@ function renderUsage(
   {
     groupBy,
     since,
+    provider,
     region,
     pricingFile,
     json,
@@ -236,7 +245,7 @@ function renderUsage(
     compare: CompareReport | null;
   },
 ) {
-  const opts = { groupBy, since, region, pricingFile };
+  const opts = { groupBy, since, provider, region, pricingFile };
 
   if (csv) return renderUsageCsv(result, { groupBy });
   return json ? renderJson(result, { ...opts, budget, compare }) : renderTable(result, opts);
@@ -246,6 +255,7 @@ function renderMonthly(
   result: MonthlyResult,
   {
     since,
+    provider,
     region,
     pricingFile,
     json,
@@ -253,42 +263,55 @@ function renderMonthly(
     budget,
   }: Origin & { since: Date | null; json: boolean; csv: boolean; budget: BudgetReport | null },
 ) {
-  const opts = { since, region, pricingFile };
+  const opts = { since, provider, region, pricingFile };
 
   if (csv) return renderMonthlyCsv(result);
   return json ? renderMonthlyJson(result, { ...opts, budget }) : renderMonthlyTable(result, opts);
 }
 
 /**
- * Region and pricing file for one source. A flag beats the profile, and the
- * profile beats the settings. `profile` is null when --dir is used.
+ * Provider, region and pricing file for one source. A flag beats the profile,
+ * and the profile beats the settings. `profile` is null when --dir is used.
+ * A region belongs to a provider. The settings' region applies only when the
+ * source uses the settings' provider, and any other source starts at global.
+ * A flag or profile region the provider does not have is an error.
  */
-function resolveSource({
+export function resolveSource({
   profile,
   pricingFlag,
+  providerFlag,
   regionFlag,
   settings,
-}: {
-  profile: Profile | null;
-  pricingFlag: string | undefined;
-  regionFlag: string | null;
-  settings: { region: string };
-}) {
-  const region = regionFlag || profile?.region || settings.region;
+}: SourceFlags & { profile: Profile | null }) {
+  const provider = providerFlag || profile?.provider || settings.provider;
+  let region = DEFAULT_REGION;
+
+  if (regionFlag) {
+    checkProviderRegion(provider, regionFlag, "--region");
+    region = regionFlag;
+  } else if (profile?.region) {
+    checkProviderRegion(provider, profile.region, `profile "${profile.name}"`);
+    region = profile.region;
+  } else if (provider === settings.provider) {
+    region = settings.region;
+  }
+
   const pricingPath = pricingFlag || profile?.pricing || undefined;
 
   return {
+    provider,
     region,
     pricingFile: pricingPath ?? DEFAULT_PRICING_NAME,
     pricing: loadPricing(pricingPath, region),
   };
 }
 
-// What decides a source's region and pricing file, and which sources there are.
-interface SourceFlags {
+// What decides a source's provider, region and pricing file.
+export interface SourceFlags {
   pricingFlag: string | undefined;
+  providerFlag: Provider | null;
   regionFlag: string | null;
-  settings: { region: string };
+  settings: { provider: Provider; region: string };
 }
 
 interface SourceInput extends SourceFlags {
@@ -305,7 +328,7 @@ interface Source {
 
 /**
  * The sources a second scan reads: one per profile, or the directories --dir
- * names. Each is priced with its own pricing file and region.
+ * names. Each is priced with its own pricing file, provider and region.
  */
 function scanSources({ profiles, dir, ...sourceFlags }: SourceInput): Source[] {
   if (!profiles) {
@@ -395,6 +418,7 @@ async function collectCompare(
 async function collectDashboardData({
   profiles,
   flags,
+  providerFlag,
   regionFlag,
   settings,
   since,
@@ -402,8 +426,9 @@ async function collectDashboardData({
 }: {
   profiles: Profile[] | null;
   flags: { dir?: string; pricing?: string };
+  providerFlag: Provider | null;
   regionFlag: string | null;
-  settings: { region: string };
+  settings: SourceFlags["settings"];
   since: Date | null;
   store: StoreMode;
 }) {
@@ -412,9 +437,10 @@ async function collectDashboardData({
 
   if (profiles) {
     for (const profile of profiles) {
-      const { region, pricingFile, pricing } = resolveSource({
+      const { provider, region, pricingFile, pricing } = resolveSource({
         profile,
         pricingFlag: flags.pricing,
+        providerFlag,
         regionFlag,
         settings,
       });
@@ -423,6 +449,7 @@ async function collectDashboardData({
 
       sources.push({
         name: profile.name,
+        provider,
         region,
         pricingFile,
         pricing,
@@ -431,9 +458,10 @@ async function collectDashboardData({
       });
     }
   } else {
-    const { region, pricingFile, pricing } = resolveSource({
+    const { provider, region, pricingFile, pricing } = resolveSource({
       profile: null,
       pricingFlag: flags.pricing,
+      providerFlag,
       regionFlag,
       settings,
     });
@@ -442,6 +470,7 @@ async function collectDashboardData({
 
     sources.push({
       name: "default",
+      provider,
       region,
       pricingFile,
       pricing,
@@ -518,6 +547,7 @@ export async function run(argv: string[]) {
       "no-cache": { type: "boolean", default: false },
       out: { type: "string" },
       pricing: { type: "string" },
+      provider: { type: "string" },
       "rebuild-cache": { type: "boolean", default: false },
       region: { type: "string" },
       since: { type: "string" },
@@ -624,6 +654,7 @@ export async function run(argv: string[]) {
     previous = previousPeriod(since, now);
   }
 
+  const providerFlag = values.provider != null ? validateProvider(values.provider, "--provider") : null;
   const regionFlag = values.region != null ? validateRegion(values.region, "--region") : null;
   const limit = values.budget != null ? parseBudget(values.budget, "--budget") : null;
   const settings = loadSettings();
@@ -640,7 +671,7 @@ export async function run(argv: string[]) {
   const budget =
     budgetLimit != null || values.forecast
       ? await collectBudget(
-          { profiles, dir: values.dir, pricingFlag: values.pricing, regionFlag, settings },
+          { profiles, dir: values.dir, pricingFlag: values.pricing, providerFlag, regionFlag, settings },
           { limit: budgetLimit, forecast: values.forecast, store },
         )
       : null;
@@ -662,6 +693,7 @@ export async function run(argv: string[]) {
     const { data, unpriced, parse } = await collectDashboardData({
       profiles,
       flags: values,
+      providerFlag,
       regionFlag,
       settings,
       since,
@@ -693,7 +725,7 @@ export async function run(argv: string[]) {
     return reportWarnings(unpriced, [parse], values.strict, budget);
   }
 
-  const sourceFlags = { pricingFlag: values.pricing, regionFlag, settings };
+  const sourceFlags = { pricingFlag: values.pricing, providerFlag, regionFlag, settings };
   const scanOf = (pricing: PricingTable): Scan => ({ pricing, since, store: reportStore });
 
   // The report scan has rebuilt the store when --rebuild-cache asked for it.
@@ -749,9 +781,9 @@ export async function run(argv: string[]) {
     );
   }
 
-  const { region, pricingFile, pricing } = resolveSource({ profile: null, ...sourceFlags });
+  const { provider, region, pricingFile, pricing } = resolveSource({ profile: null, ...sourceFlags });
   const dirs = resolveTranscriptDirs(values.dir);
-  const origin = { region, pricingFile, since, json: values.json, csv: values.csv, budget };
+  const origin = { provider, region, pricingFile, since, json: values.json, csv: values.csv, budget };
 
   if (byMonth) {
     const result = await collectMonthly(dirs, scanOf(pricing));

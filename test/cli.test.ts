@@ -113,6 +113,8 @@ async function cliResult(args: string[], options?: { priceMystery?: boolean }) {
       projects,
       "--pricing",
       pricing,
+      "--provider",
+      "vertex",
       "--region",
       "global",
       "--no-cache",
@@ -242,6 +244,8 @@ test("writes the dashboard to --out and prints the totals", async () => {
     projects,
     "--pricing",
     pricing,
+    "--provider",
+    "vertex",
     "--region",
     "global",
     "--no-cache",
@@ -262,7 +266,20 @@ test("writes the dashboard to --out and prints the totals", async () => {
 test("--strict writes the dashboard, then exits 1 for unpriced models", async () => {
   const { projects, pricing } = setupProject();
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-out-")), "d.html");
-  const args = [BIN, "--dashboard", "--out", out, "--dir", projects, "--pricing", pricing, "--region", "global"];
+  const args = [
+    BIN,
+    "--dashboard",
+    "--out",
+    out,
+    "--dir",
+    projects,
+    "--pricing",
+    pricing,
+    "--provider",
+    "vertex",
+    "--region",
+    "global",
+  ];
 
   const lenient = await promisify(execFile)(process.execPath, [...args, "--no-cache"]);
 
@@ -295,6 +312,8 @@ test("names --out when the dashboard cannot be written", async () => {
       projects,
       "--pricing",
       pricing,
+      "--provider",
+      "vertex",
       "--region",
       "global",
       "--no-cache",
@@ -325,4 +344,85 @@ test("rejects --backup together with any other option", async () => {
 test("rejects an empty --backup", async () => {
   await assert.rejects(run(["--backup", ""]), /--backup needs a folder path/);
   await assert.rejects(run(["--backup", "  "]), /--backup needs a folder path/);
+});
+
+test("--provider anthropic prices at the global rates and names the Claude Console in the note", async () => {
+  const vertex = await cli(["--by-model"]);
+  const direct = await cli(["--provider", "anthropic", "--by-model"]);
+  const text = stripVTControlCharacters(direct.stdout);
+
+  // The same rates, so the same totals.
+  assert.match(text, /^ {5}total .* 3 +\$7\.00$/m);
+  assert.match(text, /Approximate\. Reconcile with your Claude Console usage page\./);
+  assert.doesNotMatch(text, /GCP Billing/);
+  assert.match(vertex.stdout, /Reconcile with your GCP Billing export/);
+
+  // Each run has its own temporary pricing file, so that path is the only other difference.
+  const normalize = (output: string) =>
+    stripVTControlCharacters(output)
+      .replace(/\S+pricing\.json/, "<pricing>")
+      .replace(/GCP Billing export/, "Claude Console usage page");
+
+  assert.equal(normalize(vertex.stdout), normalize(direct.stdout));
+});
+
+test("--json reports the provider next to the region", async () => {
+  const direct = JSON.parse((await cli(["--provider", "anthropic", "--json", "--by-model"])).stdout);
+  const vertex = JSON.parse((await cli(["--json", "--by-model"])).stdout);
+
+  assert.equal(direct.provider, "anthropic");
+  assert.equal(direct.region, "global");
+  assert.equal(direct.total.costUSD, 7);
+  assert.equal(vertex.provider, "vertex");
+  assert.equal(vertex.total.costUSD, 7);
+
+  const monthly = JSON.parse((await cli(["--provider", "anthropic", "--json", "--by-month"])).stdout);
+  assert.equal(monthly.provider, "anthropic");
+});
+
+test("--provider anthropic does not take a regional endpoint, and the message names the flag", async () => {
+  const result = await cliResult(["--provider", "anthropic", "--region", "us"]);
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /region "us" in --region does not apply to provider "anthropic"/);
+  assert.equal(result.stdout, "");
+});
+
+test("--provider rejects an unknown backend before scanning", async () => {
+  const result = await cliResult(["--provider", "bedrock"]);
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /unknown provider "bedrock" in --provider\. Use one of: vertex, anthropic\./);
+});
+
+test("--provider anthropic adds nothing to the header of a table", async () => {
+  // Global is the default region, so the scope line stays quiet for the Claude API.
+  const text = stripVTControlCharacters((await cli(["--provider", "anthropic"])).stdout);
+  assert.match(text, /^ {2}⎿ {2}All history$/m);
+});
+
+test("--provider anthropic writes a dashboard that names the Claude Console", async () => {
+  const { projects, pricing } = setupProject();
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-out-")), "d.html");
+
+  await promisify(execFile)(process.execPath, [
+    BIN,
+    "--dashboard",
+    "--out",
+    out,
+    "--dir",
+    projects,
+    "--pricing",
+    pricing,
+    "--provider",
+    "anthropic",
+    "--region",
+    "global",
+    "--no-cache",
+  ]);
+
+  const html = fs.readFileSync(out, "utf8");
+
+  assert.match(html, /"provider":"anthropic"/);
+  assert.match(html, /"Claude Console usage page"/);
 });

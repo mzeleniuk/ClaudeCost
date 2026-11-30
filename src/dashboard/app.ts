@@ -1916,19 +1916,32 @@ function renderAgents() {
 // Footer
 // =============================================================================
 
+// Where each provider's real bill is. The page cannot import src/providers.ts, so a test keeps the two in step.
+const BILLING_SOURCES: Record<string, string> = {
+  vertex: "GCP Billing export",
+  anthropic: "Claude Console usage page",
+};
+
 function renderFooter() {
   const unique = (list: string[]) => [...new Set(list.filter(Boolean))];
   const regions = unique(data.profiles.map((p) => p.region));
   const files = unique(data.profiles.map((p) => p.pricingFile));
+  const providers = unique(data.profiles.map((p) => p.provider));
+  const bills = Object.keys(BILLING_SOURCES)
+    .filter((provider) => providers.includes(provider))
+    .map((provider) => `the ${BILLING_SOURCES[provider]}`);
+
   const when = `${fmtMDY(generated.date)}, ${generated.time}`;
   const meta = [`generated ${when}`, data.timezone];
+
+  if (providers.length) meta.push(`provider ${providers.join(", ")}`);
   if (regions.length) meta.push(`region ${regions.join(", ")}`);
   if (files.length) meta.push(files.join(", "));
 
   const w = data.warnings;
   const lines = [
     meta.join(" · "),
-    "Estimates priced from local transcripts. Check the GCP Billing export for real numbers.",
+    `Estimates priced from local transcripts. Check ${bills.join(" and ") || `the ${BILLING_SOURCES.vertex}`} for real numbers.`,
   ];
 
   if (w.unknownModels.length) lines.push(`Unknown models priced at $0: ${w.unknownModels.join(", ")}`);

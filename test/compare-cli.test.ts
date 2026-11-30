@@ -42,7 +42,18 @@ async function cli(lines: string[], args: string[]) {
       JSON.stringify({ "claude-test-a": { ...zero, input: 1 }, "claude-test-b": { ...zero, input: 2 } }),
     );
 
-    const base = [BIN, "--dir", projects, "--pricing", pricing, "--region", "global", "--no-cache"];
+    const base = [
+      BIN,
+      "--dir",
+      projects,
+      "--pricing",
+      pricing,
+      "--provider",
+      "vertex",
+      "--region",
+      "global",
+      "--no-cache",
+    ];
 
     try {
       const { stdout, stderr } = await promisify(execFile)(process.execPath, [...base, ...args]);

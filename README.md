@@ -1,10 +1,10 @@
 # Claude Cost
 
-Approximate local cost tracking for [Claude Code](https://code.claude.com/docs) when billed through **Google Vertex AI**. It parses your local session transcripts and estimates spend — no proxy, no network calls.
+Approximate local cost tracking for [Claude Code](https://code.claude.com/docs) when billed through **Google Vertex AI** or the **Claude API**. It parses your local session transcripts and estimates spend — no proxy, no network calls.
 
 By default it merges transcripts from `~/.config/claude/projects` and `~/.claude/projects` (modern path first). If `CLAUDE_CONFIG_DIR` is set, it reads only `$CLAUDE_CONFIG_DIR/projects`, the same folder Claude Code uses. Pass `--dir` to scan a single custom location. If `profiles.config.json` is present, each configured profile is reported separately.
 
-> ⚠️ **Approximate.** Prices vary by region and negotiated rates. Always reconcile against your GCP Billing export for authoritative numbers.
+> ⚠️ **Approximate.** Prices vary by region and negotiated rates. Always reconcile against your GCP Billing export (Vertex AI) or your Claude Console usage page (Claude API) for authoritative numbers.
 
 ## Install
 
@@ -50,6 +50,7 @@ claude-cost --json                  # machine-readable output
 claude-cost --monthly               # since start of current month
 claude-cost --monthly --compare previous  # that against the same stretch of last month
 claude-cost --pricing ./my-prices.json
+claude-cost --provider anthropic   # price at the Claude API's rates
 claude-cost --region us             # price at the US multi-region endpoint
 claude-cost --since 2025-01-01      # since local midnight on a date
 claude-cost --since 2025-01-15T10:00  # since a local date and time
@@ -109,6 +110,7 @@ The `spent` tile is followed by a "vs previous" tile for the 7, 30 and 90 day ra
 | `--out`           | Where `--dashboard` writes. Default: `dashboard.html` in `data/`. |
 | `--dir`           | Override transcript directory. Ignores `profiles.config.json`.    |
 | `--pricing`       | Path to a custom pricing JSON. Overrides per-profile pricing.     |
+| `--provider`      | `vertex` (default) or `anthropic`. Overrides every other setting. |
 | `--region`        | Vertex AI endpoint you call. Overrides every other setting.       |
 | `--compare`       | `previous`: set the period against the one before it. See below.  |
 | `--budget`        | Warn when this month's spend passes this many USD. See below.     |
@@ -149,6 +151,33 @@ A project name that starts with `=`, `+`, `-`, `@`, a tab or a carriage return g
 
 `--csv` cannot be combined with `--json`, `--dashboard` or `--compare`. `--by-project` and `--by-day` cannot be combined with `--dashboard` or `--compare`.
 
+## Provider
+
+`provider` says who bills your usage. `vertex` is Google Vertex AI and is the default. `anthropic` is the Claude API, billed by Anthropic. Both use the rates in `pricing.config.json`, because the global Vertex AI endpoint and the Claude API charge the same list price. The provider changes which bill the report tells you to check, and it decides which regions are allowed.
+
+To change it, set `provider` in `settings.config.json`:
+
+```json
+{ "provider": "anthropic" }
+```
+
+A profile can set its own `provider`, and `--provider` overrides both. That lets one report cover a Vertex AI account and a Claude API account:
+
+```json
+{
+  "profiles": [
+    { "name": "vertex", "dir": "~/.claude" },
+    { "name": "direct", "dir": "~/.claude-direct", "provider": "anthropic" }
+  ]
+}
+```
+
+The Claude API has one global endpoint, so `region` must be `global` or left out for the `anthropic` provider. A `region` in `settings.config.json` applies to the settings' provider only. A profile on another provider starts at `global`. A `--region` flag or a profile `region` that the provider does not have stops the run with a message that names where it came from.
+
+The report notes name the bill to check: the GCP Billing export for `vertex`, and the Claude Console usage page for `anthropic`. A report that covers both names both. `--json` adds a `provider` key next to `region`, and each profile in a profiles report gets one too.
+
+The Claude API has charges that this tool does not price. Fast mode costs more per token, `inference_geo: "us"` adds 10%, and web search costs $10 per 1,000 searches. Use the Claude Console usage page for those.
+
 ## Region
 
 Vertex AI charges by endpoint. The global endpoint gets list price. The `us` and `eu` multi-region endpoints and the single-region endpoints cost 10% more, on every rate including long-context rates. The default is `global`. To change it, copy `settings.config.example.json` to `settings.config.json` and set `region`:
@@ -157,7 +186,7 @@ Vertex AI charges by endpoint. The global endpoint gets list price. The `us` and
 { "region": "us" }
 ```
 
-`settings.config.json` is local and is not committed. A profile can set its own `region`, and `--region` overrides both. Accepted values are `global`, `us`, `eu`, `us-east5`, `europe-west1`, `asia-southeast1` and `asia-east1`. These are the same location names Claude Code reads from `CLOUD_ML_REGION`.
+`settings.config.json` is local and is not committed. A profile can set its own `region`, and `--region` overrides both. The `anthropic` provider takes only `global`, see [Provider](#provider). Accepted values are `global`, `us`, `eu`, `us-east5`, `europe-west1`, `asia-southeast1` and `asia-east1`. These are the same location names Claude Code reads from `CLOUD_ML_REGION`.
 
 Each endpoint offers a different set of models. `us-east5` has no Claude 5 models, for example. If your transcripts use a model that Vertex does not list at your endpoint, the report still prices it at that endpoint's rates and lists it under "Not offered at the ... endpoint". That warning usually means the region setting is wrong.
 
@@ -180,7 +209,7 @@ To track more than one Claude Code account, copy `profiles.config.example.json` 
 
 `dir` is that account’s Claude config directory (`CLAUDE_CONFIG_DIR`). Transcripts are read from `<dir>/projects`. Each profile needs its own directory. Two profiles that resolve to the same `projects` folder, through a symlink for example, or where one sits inside the other, are rejected because their transcripts would be counted twice. Each profile is calculated the same way as a single run. The table prints one section per profile, then a total across all of them. `--json` wraps those sections in a `profiles` array plus the same summed total. With no `profiles.config.json`, `--json` stays a single report.
 
-`pricing` is optional. When it is omitted, the profile uses `--pricing` if you passed it, otherwise `pricing.config.json`. `--pricing` overrides every profile. `region` is optional too and falls back to `settings.config.json`. `--dir` skips the profile file and scans one directory.
+`pricing` is optional. When it is omitted, the profile uses `--pricing` if you passed it, otherwise `pricing.config.json`. `--pricing` overrides every profile. `provider` and `region` are optional too and fall back to `settings.config.json`. `--dir` skips the profile file and scans one directory.
 
 ## Pricing
 

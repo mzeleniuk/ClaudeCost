@@ -2,6 +2,7 @@ import { budgetJson } from "./budget.ts";
 import { compareJson } from "./compare.ts";
 import { formatJson, orderedGroups, roundCost } from "./format.ts";
 import { skippedLines } from "./skipped.ts";
+import type { Provider } from "../providers.ts";
 import type { AggregateResult, BudgetReport, CompareReport, Grouping } from "../types.ts";
 
 // The JSON key that holds the totals of each grouping.
@@ -45,12 +46,14 @@ export function renderJson(
     compare,
     groupBy,
     since,
+    provider,
     region,
   }: {
     budget?: BudgetReport | null;
     compare?: CompareReport | null;
     groupBy: Grouping | null;
     since: Date | null;
+    provider?: Provider;
     region?: string;
   },
 ) {
@@ -66,6 +69,7 @@ export function renderJson(
     generatedAt: new Date().toISOString(),
     groupedBy: groupBy ?? "none",
     notInRegion,
+    provider,
     region,
     since: since ? since.toISOString() : null,
     skippedLines,

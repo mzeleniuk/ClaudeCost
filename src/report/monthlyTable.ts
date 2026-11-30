@@ -1,4 +1,5 @@
 import { sortedMonths } from "../aggregate.ts";
+import { DEFAULT_PROVIDER, reconcileNote } from "../providers.ts";
 import { bold, byCostDesc, dim, fmtNum, fmtUSD, renderGrid } from "./format.ts";
 import {
   EMPTY_LINE,
@@ -25,7 +26,7 @@ export function monthName(key: string) {
 // Text report for `aggregateByMonth` results: one table per month.
 export function renderMonthlyTable(
   result: MonthlyResult,
-  { since, title, subtitle, region, pricingFile, showNote = true }: ReportOptions,
+  { since, title, subtitle, provider = DEFAULT_PROVIDER, region, pricingFile, showNote = true }: ReportOptions,
 ) {
   const { months, total, skippedUndated } = result;
   const grids = renderGrid(
@@ -54,6 +55,6 @@ export function renderMonthlyTable(
   lines.push(...archiveLines(result));
   lines.push(...warningLines(result, { region, pricingFile }));
 
-  if (showNote) lines.push(...noteLines());
+  if (showNote) lines.push(...noteLines(reconcileNote([provider])));
   return lines.join("\n");
 }

@@ -43,7 +43,18 @@ async function cli(args: string[]) {
     const zero = { output: 0, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0 };
     fs.writeFileSync(pricing, JSON.stringify({ "claude-test-a": { ...zero, input: 1 } }));
 
-    const base = [BIN, "--dir", projects, "--pricing", pricing, "--region", "global", "--no-cache"];
+    const base = [
+      BIN,
+      "--dir",
+      projects,
+      "--pricing",
+      pricing,
+      "--provider",
+      "vertex",
+      "--region",
+      "global",
+      "--no-cache",
+    ];
 
     try {
       const { stdout, stderr } = await promisify(execFile)(process.execPath, [...base, ...args]);

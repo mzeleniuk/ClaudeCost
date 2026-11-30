@@ -1,4 +1,3 @@
-import type { DashboardData, DashboardFacts } from "../src/types.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,6 +6,7 @@ import vm from "node:vm";
 
 import { collectDashboard } from "../src/dashboard/collect.ts";
 import { readApp } from "../src/dashboard/render.ts";
+import type { DashboardData, DashboardFacts } from "../src/types.ts";
 
 const app = readApp(path.join(import.meta.dirname, "../src/dashboard"));
 
@@ -92,6 +92,7 @@ function dashboard(
     [
       {
         name: "default",
+        provider: "vertex" as const,
         region: "global",
         pricingFile: "pricing.config.json",
         pricing: {

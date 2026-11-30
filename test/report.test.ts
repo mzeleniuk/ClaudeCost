@@ -186,8 +186,10 @@ test("renderProfileReports adds an all-profiles total", () => {
       dir: `/home/${name}`,
       projectsDir: `/home/${name}/projects`,
       pricing: null,
+      provider: null,
       region: null,
     },
+    provider: "vertex" as const,
     region: "global",
     pricingFile: "pricing.config.json",
     result: { ...summary(totals(1, cost)), groups: new Map() },
@@ -236,8 +238,10 @@ test("renderProfileReports prints monthly sections and sums skipped messages", (
       dir: `/home/${name}`,
       projectsDir: `/home/${name}/projects`,
       pricing: null,
+      provider: null,
       region: null,
     },
+    provider: "vertex" as const,
     region: "global",
     pricingFile: "pricing.config.json",
     result: {
@@ -266,4 +270,70 @@ test("renderProfileReports prints monthly sections and sums skipped messages", (
 
   assert.equal(withBudget.budget.forecast.projectedUSD, 6);
   assert.equal(withBudget.budget.budgetUSD, null);
+});
+
+test("profile reports on two providers print each bill once, in a fixed order", () => {
+  const report = (name: string, provider: "vertex" | "anthropic") => ({
+    profile: {
+      name,
+      configuredDir: `~/.${name}`,
+      dir: `/home/${name}`,
+      projectsDir: `/home/${name}/projects`,
+      pricing: null,
+      provider,
+      region: null,
+    },
+    provider,
+    region: "global",
+    pricingFile: "pricing.config.json",
+    result: { ...summary(totals(1, 1)), groups: new Map() },
+  });
+
+  const both = "Approximate. Reconcile with your GCP Billing export and your Claude Console usage page.";
+  const options = { since: null, json: false };
+
+  for (const order of [
+    [report("a", "vertex"), report("b", "anthropic")],
+    [report("a", "anthropic"), report("b", "vertex")],
+  ]) {
+    const text = plain(renderProfileReports({ byMonth: false as const, groupBy: null, reports: order }, options));
+
+    assert.equal(text.split("Approximate.").length, 2, "one note");
+    assert.ok(text.endsWith(both), text);
+  }
+
+  // Profiles that share a provider name one bill.
+  const direct = plain(
+    renderProfileReports(
+      { byMonth: false as const, groupBy: null, reports: [report("a", "anthropic"), report("b", "anthropic")] },
+      options,
+    ),
+  );
+
+  assert.ok(direct.endsWith("Approximate. Reconcile with your Claude Console usage page."), direct);
+
+  const json = JSON.parse(
+    renderProfileReports(
+      { byMonth: false as const, groupBy: null, reports: [report("a", "vertex"), report("b", "anthropic")] },
+      { since: null, json: true },
+    ),
+  );
+
+  assert.deepEqual(
+    json.profiles.map((p: { name: string; provider: string }) => [p.name, p.provider]),
+    [
+      ["a", "vertex"],
+      ["b", "anthropic"],
+    ],
+  );
+});
+
+test("a single table's note follows the provider", () => {
+  const result = { ...summary(totals(1, 1)), groups: new Map() };
+  const direct = plain(renderTable(result, { groupBy: null, since: null, provider: "anthropic" }));
+
+  assert.ok(direct.endsWith("Approximate. Reconcile with your Claude Console usage page."), direct);
+
+  // Without a provider the report is a Vertex one, as before.
+  assert.ok(plain(renderTable(result, { groupBy: null, since: null })).endsWith(RECONCILE_NOTE));
 });

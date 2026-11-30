@@ -1,5 +1,3 @@
-import type { DashboardSource } from "../src/dashboard/collect.ts";
-import type { DashboardData, Usage, UsageEvent, PricingTable } from "../src/types.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,10 +6,12 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 
 import { collectDashboard, locateTranscript } from "../src/dashboard/collect.ts";
+import type { DashboardSource } from "../src/dashboard/collect.ts";
 import { summarizeDashboard, summarizeTokens } from "../src/dashboard/output.ts";
 import { createProjectDecoder } from "../src/dashboard/projects.ts";
 import { renderDashboard, scriptSafeJson, STYLES } from "../src/dashboard/render.ts";
 import { PROJECT_ROOT } from "../src/paths.ts";
+import type { DashboardData, Usage, UsageEvent, PricingTable } from "../src/types.ts";
 
 // Round prices so expected costs are easy to check by hand.
 const PRICING: PricingTable = {
@@ -74,6 +74,7 @@ const decodeProject = (folder: string) => ({ label: folder, folder, path: null }
 function source(events: UsageEvent[], extra: Partial<DashboardSource> = {}) {
   return {
     name: "vertex",
+    provider: "vertex" as const,
     region: "global",
     pricingFile: "pricing.config.json",
     pricing: PRICING,
@@ -110,7 +111,9 @@ test("sums facts per day, hour, model, project and agent kind", () => {
   assert.equal(data.generatedAt, NOW.toISOString());
   assert.equal(data.since, null);
   assert.equal(data.timezone, Intl.DateTimeFormat().resolvedOptions().timeZone);
-  assert.deepEqual(data.profiles, [{ name: "vertex", region: "global", pricingFile: "pricing.config.json" }]);
+  assert.deepEqual(data.profiles, [
+    { name: "vertex", provider: "vertex", region: "global", pricingFile: "pricing.config.json" },
+  ]);
 
   // Models and projects are ordered by cost, highest first.
   assert.deepEqual(data.models, ["claude-test-b", "claude-test-a"]);

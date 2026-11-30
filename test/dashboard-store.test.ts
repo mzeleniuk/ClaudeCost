@@ -1,5 +1,3 @@
-import type { StoreMode } from "../src/events.ts";
-import type { DashboardData } from "../src/types.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,8 +5,10 @@ import os from "node:os";
 import path from "node:path";
 
 import { collectDashboard } from "../src/dashboard/collect.ts";
+import type { StoreMode } from "../src/events.ts";
 import { summarizeDashboard } from "../src/dashboard/output.ts";
 import { readEvents } from "../src/events.ts";
+import type { DashboardData } from "../src/types.ts";
 
 const PRICING = {
   "claude-test-a": {
@@ -60,6 +60,7 @@ function setup() {
       [
         {
           name: "default",
+          provider: "vertex" as const,
           region: "global",
           pricingFile: "pricing.config.json",
           pricing,

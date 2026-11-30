@@ -1,3 +1,4 @@
+import { reconcileNote } from "../providers.ts";
 import { sumTotals } from "../totals.ts";
 import { budgetJson } from "./budget.ts";
 import { compareJson } from "./compare.ts";
@@ -7,6 +8,7 @@ import { buildUsageProfile } from "./json.ts";
 import { buildMonthlyProfile } from "./monthlyJson.ts";
 import { renderMonthlyTable } from "./monthlyTable.ts";
 import { INDENT, headingLines, noteLines, renderTable } from "./table.ts";
+import type { Provider } from "../providers.ts";
 import type {
   AggregateResult,
   BudgetReport,
@@ -19,9 +21,10 @@ import type {
 
 // One profile's scan, ready to print.
 export interface ProfileReport<R extends PricingSummary> {
-  profile: Profile;
-  region: string;
   pricingFile: string;
+  profile: Profile;
+  provider: Provider;
+  region: string;
   result: R;
 }
 
@@ -47,9 +50,10 @@ function buildProfilesUsage(
     ...(groupBy === "day" && {
       skippedUndated: reports.reduce((sum, report) => sum + report.result.skippedUndated, 0),
     }),
-    profiles: reports.map(({ profile, region, result }) => ({
+    profiles: reports.map(({ profile, provider, region, result }) => ({
       name: profile.name,
       dir: profile.dir,
+      provider,
       region,
       ...buildUsageProfile(result, { groupBy }),
     })),
@@ -66,9 +70,10 @@ function buildProfilesMonthly(
     generatedAt: new Date().toISOString(),
     groupedBy: "month-model",
     since: since ? since.toISOString() : null,
-    profiles: reports.map(({ profile, region, result }) => ({
+    profiles: reports.map(({ profile, provider, region, result }) => ({
       name: profile.name,
       dir: profile.dir,
+      provider,
       region,
       ...buildMonthlyProfile(result),
     })),
@@ -118,10 +123,11 @@ export function renderProfileReports(
     );
   }
 
-  const sectionOptions = ({ profile, region, pricingFile }: ProfileReport<PricingSummary>) => ({
+  const sectionOptions = ({ profile, provider, region, pricingFile }: ProfileReport<PricingSummary>) => ({
     since,
     title: profile.name,
     subtitle: profile.configuredDir,
+    provider,
     region,
     pricingFile,
     showNote: false,
@@ -145,6 +151,6 @@ export function renderProfileReports(
     ...sections,
     ...headingLines("All profiles"),
     ...summary.map((line, i) => (i === 0 ? "  ⎿  " : INDENT) + line),
-    ...noteLines(),
+    ...noteLines(reconcileNote(reports.map((report) => report.provider))),
   ].join("\n");
 }

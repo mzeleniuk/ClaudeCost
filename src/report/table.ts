@@ -1,9 +1,11 @@
+import { DEFAULT_PROVIDER, reconcileNote } from "../providers.ts";
 import { DEFAULT_REGION, describeRegion } from "../regions.ts";
 import { formatLocalDateTime } from "../since.ts";
 import { bold, dim, orderedGroups, renderGrid, warn } from "./format.ts";
 import type { AggregateResult, Grouping, PricingSummary, ReportOptions } from "../types.ts";
 
-export const RECONCILE_NOTE = "Approximate. Reconcile with your GCP Billing export.";
+// The note for the default provider.
+export const RECONCILE_NOTE = reconcileNote([DEFAULT_PROVIDER]);
 
 // Section bodies sit under the "  ⎿  " branch.
 export const INDENT = "     ";
@@ -70,6 +72,7 @@ export function undatedLines(skippedUndated: number): string[] {
 
 export const EMPTY_LINE = `${INDENT}${dim("No activity in this period.")}`;
 
+// The note under a report. It names the bill of each provider the report priced.
 export const noteLines = (text: string = RECONCILE_NOTE) => ["", `  ${dim(text)}`];
 
 // Text report for `aggregate` results.
@@ -80,6 +83,7 @@ export function renderTable(
     since,
     title,
     subtitle,
+    provider = DEFAULT_PROVIDER,
     region,
     pricingFile,
     showNote = true,
@@ -102,6 +106,6 @@ export function renderTable(
     ...warningLines(result, { region, pricingFile }),
   ];
 
-  if (showNote) lines.push(...noteLines());
+  if (showNote) lines.push(...noteLines(reconcileNote([provider])));
   return lines.join("\n");
 }

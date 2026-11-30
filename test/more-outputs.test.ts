@@ -254,11 +254,13 @@ const profile = (name: string): Profile => ({
   configuredDir: `~/.${name}`,
   projectsDir: `/home/${name}/projects`,
   pricing: null,
+  provider: null,
   region: null,
 });
 
 const profileReport = <R>(name: string, scan: R) => ({
   profile: profile(name),
+  provider: "vertex" as const,
   region: "global",
   pricingFile: "pricing.config.json",
   result: scan,
@@ -402,6 +404,8 @@ async function cli(args: string[], options?: { thisMonth?: boolean; model?: stri
     projects,
     "--pricing",
     pricing,
+    "--provider",
+    "vertex",
     "--region",
     "global",
     "--no-cache",

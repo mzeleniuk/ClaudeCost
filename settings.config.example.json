@@ -1,4 +1,5 @@
 {
+  "provider": "vertex",
   "region": "global",
   "storeDir": "./data"
 }

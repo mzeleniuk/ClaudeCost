@@ -3,9 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { resolveUserPath } from "./config.ts";
+import { checkProviderRegion, validateProvider } from "./providers.ts";
 import { validateRegion } from "./regions.ts";
 import { isPlainObject, readJsonObject } from "./validate.ts";
-
+import type { Provider } from "./providers.ts";
 import type { Profile } from "./types.ts";
 
 // Local profile list. Sits next to pricing.config.json and is not committed.
@@ -92,6 +93,16 @@ function parseProfile(entry: unknown, index: number, filePath: string): Profile 
     }
   }
 
+  let provider: Provider | null = null;
+
+  if (entry.provider != null) {
+    if (typeof entry.provider !== "string") {
+      throw new Error(`invalid profile "${name}": provider must be a string`);
+    }
+
+    provider = validateProvider(entry.provider, `profile "${name}"`);
+  }
+
   let region = null;
 
   if (entry.region != null) {
@@ -100,9 +111,12 @@ function parseProfile(entry: unknown, index: number, filePath: string): Profile 
     }
 
     region = validateRegion(entry.region, `profile "${name}"`);
+
+    // Without a provider here, the provider that applies is not known yet. The CLI checks it then.
+    if (provider) checkProviderRegion(provider, region, `profile "${name}"`);
   }
 
-  return { name, dir, configuredDir, projectsDir, pricing, region };
+  return { name, dir, configuredDir, projectsDir, pricing, provider, region };
 }
 
 /**

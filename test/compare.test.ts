@@ -227,12 +227,25 @@ test("a profile report adds the comparison across profiles to its JSON", () => {
     configuredDir: `~/${name}`,
     projectsDir: `/home/${name}/projects`,
     pricing: null,
+    provider: null,
     region: null,
   });
 
   const reports = [
-    { profile: profile("one"), region: "global", pricingFile: "pricing.config.json", result: result(totals(2)) },
-    { profile: profile("two"), region: "global", pricingFile: "pricing.config.json", result: result(totals(3)) },
+    {
+      profile: profile("one"),
+      provider: "vertex" as const,
+      region: "global",
+      pricingFile: "pricing.config.json",
+      result: result(totals(2)),
+    },
+    {
+      profile: profile("two"),
+      provider: "vertex" as const,
+      region: "global",
+      pricingFile: "pricing.config.json",
+      result: result(totals(3)),
+    },
   ];
 
   const input = { byMonth: false, groupBy: null, reports } as const;

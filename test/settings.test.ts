@@ -20,6 +20,7 @@ test("loadSettings defaults to the global region when the file is missing", () =
 
   assert.deepEqual(loadSettings(missing), {
     budget: null,
+    provider: "vertex",
     region: "global",
     storeDir: DEFAULT_STORE_DIR,
   });
@@ -29,6 +30,7 @@ test("loadSettings reads region and ignores _ comments", () => {
   const file = writeSettings({ _comment: "work account", region: "eu" });
   assert.deepEqual(loadSettings(file), {
     budget: null,
+    provider: "vertex",
     region: "eu",
     storeDir: DEFAULT_STORE_DIR,
   });

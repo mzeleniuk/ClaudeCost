@@ -1,5 +1,7 @@
 // Shared contracts for parsing, pricing, storage, reports and the dashboard.
 
+import type { Provider } from "./providers.ts";
+
 /**
  * Token counts for one request, normalized from Anthropic's usage object.
  * `cacheWrite5m` and `cacheWrite1h` are null when the transcript has no
@@ -179,21 +181,23 @@ export interface CompareReport {
 }
 
 export interface Profile {
-  name: string;
-  dir: string;
   configuredDir: string;
-  projectsDir: string;
+  dir: string;
+  name: string;
   pricing: string | null;
+  projectsDir: string;
+  provider: Provider | null;
   region: string | null;
 }
 
 export interface ReportOptions {
-  since: Date | null;
-  region?: string;
   pricingFile?: string;
-  title?: string;
-  subtitle?: string;
+  provider?: Provider;
+  region?: string;
   showNote?: boolean;
+  since: Date | null;
+  subtitle?: string;
+  title?: string;
 }
 
 /**
@@ -244,20 +248,17 @@ export interface DashboardProject {
   path: string | null;
 }
 
-/**
- * Everything the HTML dashboard reads. Built by collectDashboard and
- * embedded in the page as JSON.
- */
+// Everything the HTML dashboard reads. Built by collectDashboard and embedded in the page as JSON.
 export interface DashboardData {
-  version: 1;
-  generatedAt: string;
-  timezone: string;
-  since: string | null;
   days: string[];
-  profiles: { name: string; region: string; pricingFile: string }[];
-  models: string[];
-  projects: DashboardProject[];
   facts: DashboardFacts;
+  generatedAt: string;
+  models: string[];
+  profiles: { name: string; provider: Provider; region: string; pricingFile: string }[];
+  projects: DashboardProject[];
   sessions: DashboardSessions;
+  since: string | null;
+  timezone: string;
+  version: 1;
   warnings: { unknownModels: string[]; notInRegion: string[]; archivedTranscripts: number; skippedUndated: number };
 }

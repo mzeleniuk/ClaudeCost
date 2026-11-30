@@ -2,6 +2,7 @@ import { sortedMonths } from "../aggregate.ts";
 import { budgetJson } from "./budget.ts";
 import { formatJson, roundCost } from "./format.ts";
 import { skippedLines } from "./skipped.ts";
+import type { Provider } from "../providers.ts";
 import type { BudgetReport, MonthlyResult, Totals } from "../types.ts";
 
 // Monthly totals for one scan, without the report envelope.
@@ -37,7 +38,12 @@ export function buildMonthlyProfile({
 // JSON report for `aggregateByMonth` results.
 export function renderMonthlyJson(
   result: MonthlyResult,
-  { budget, since, region }: { budget?: BudgetReport | null; since: Date | null; region?: string },
+  {
+    budget,
+    since,
+    provider,
+    region,
+  }: { budget?: BudgetReport | null; since: Date | null; provider?: Provider; region?: string },
 ) {
   const profile = buildMonthlyProfile(result);
 
@@ -48,6 +54,7 @@ export function renderMonthlyJson(
     generatedAt: new Date().toISOString(),
     groupedBy: "month-model",
     notInRegion: profile.notInRegion,
+    provider,
     region,
     since: since ? since.toISOString() : null,
     skippedLines: profile.skippedLines,
