@@ -1959,6 +1959,27 @@ function renderFooter() {
   if (w.skippedUndated > 0)
     lines.push(`${plural(w.skippedUndated, "message")} with a missing or implausible date left out of the charts.`);
 
+  const extra = w.surcharges;
+
+  if (extra?.fast.messages) {
+    lines.push(`Fast mode added ${usd(extra.fast.usd)} over ${plural(extra.fast.messages, "message")}.`);
+  }
+
+  if (extra?.usGeo.messages) {
+    lines.push(`US-only inference added ${usd(extra.usGeo.usd)} over ${plural(extra.usGeo.messages, "message")}.`);
+  }
+
+  if (extra?.webSearch.searches) {
+    const n = extra.webSearch.searches;
+    lines.push(`Web search added ${usd(extra.webSearch.usd)} for ${count(n)} ${n === 1 ? "search" : "searches"}.`);
+  }
+
+  if (extra?.fastWithoutMode.length) {
+    lines.push(
+      `Marked fast, but the model has no fast mode. Priced at the standard rate: ${extra.fastWithoutMode.join(", ")}`,
+    );
+  }
+
   fill(
     byId("foot"),
     lines.map((text) => h("p", { text })),

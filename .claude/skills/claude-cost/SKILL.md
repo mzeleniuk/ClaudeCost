@@ -50,4 +50,6 @@ The user may run more than one Claude config directory. Each one shows up as a p
 
 The figures are estimates priced from `pricing.config.json`. Say so once, briefly. The report ends with the bill to check: the GCP Billing export for Vertex AI, AWS Cost Explorer for Amazon Bedrock, or the Claude Console usage page for the Claude API. Repeat that name.
 
+If a table has lines such as "Fast mode added $48.00 over 2 messages", those are Claude API charges that are already in the total. Give the amount, since it is the cost of fast mode, US-only inference or web search that the user chose. A line that says a model was marked fast but has no fast mode is a note, not an error.
+
 If the output lists unknown models or models "Not offered at the ... endpoint", mention it. Unknown models cost $0 in the report, so the total is too low. The endpoint warning usually means the region setting is wrong. Only Vertex AI prints that warning. Amazon Bedrock and the Claude API have no list of models per endpoint to check.

@@ -5,6 +5,9 @@ import type { Grouping, Totals } from "../types.ts";
 // styleText drops the escape codes when stdout is not a color terminal,
 // and honors NO_COLOR and FORCE_COLOR.
 
+// Section bodies in a report sit under the "  ⎿  " branch.
+export const INDENT = "     ";
+
 export const dim = (text: string) => styleText("dim", text);
 export const bold = (text: string) => styleText("bold", text);
 export const warn = (text: string) => styleText("yellow", text);

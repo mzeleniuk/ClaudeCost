@@ -178,7 +178,27 @@ Each provider has its own regions, see [Region](#region). The Claude API has one
 
 The report notes name the bill to check: the GCP Billing export for `vertex`, the Claude Console usage page for `anthropic` and AWS Cost Explorer for `bedrock`. A report that covers several providers names each of them once, in that order. `--json` adds a `provider` key next to `region`, and each profile in a profiles report gets one too.
 
-Some charges are not priced. On the Claude API, fast mode costs more per token, `inference_geo: "us"` adds 10%, and web search costs $10 per 1,000 searches. On Amazon Bedrock, batch inference and provisioned throughput have their own prices. Use the Claude Console usage page and AWS Cost Explorer for those.
+### Charges beyond the token rates
+
+Claude Code records three things on each message that change its price on the Claude API. For the `anthropic` provider the report prices them:
+
+| Charge            | Recorded as                                 | Price                                         |
+| ----------------- | ------------------------------------------- | --------------------------------------------- |
+| Fast mode         | `usage.speed` is `fast`                     | 2x every rate, caches included                |
+| US-only inference | `usage.inference_geo` is `us`               | 1.1x every rate, including long-context rates |
+| Web search        | `usage.server_tool_use.web_search_requests` | $0.01 for each search, on top of the tokens   |
+
+The two multipliers stack, so a fast request with US-only inference costs 2.2x. A search costs the same whatever the multipliers are. Fast mode applies to Claude Fable 5.2, Opus 5.5 and Opus 5. Opus 5 is a research preview, so check that your account has it. A message marked `fast` for any other model is priced at the standard rate, and the report lists the model so you can check it.
+
+A report prints a line for each charge it found, such as `Fast mode added $48.00 over 2 messages.`, under the table. The line says what that charge added to the total. A `--json` report has a `surcharges` key with the same figures, and a `--csv` report prints a note on stderr. A run with none of these charges prints nothing new. The dashboard footer has the same lines.
+
+The tool reads the three fields on Vertex AI and Amazon Bedrock and ignores them, so a `vertex` or `bedrock` report prices every message at the regional rate. Amazon Bedrock has no fast mode, and its region comes from the endpoint, so there is no `inference_geo` there. Vertex AI is two products. When Google manages the model, Google sets its own prices, including fast mode, and has no `inference_geo`. When Anthropic manages it, `inference_geo` and fast mode cost what they cost on the Claude API. The tool cannot tell which one you use, so it prices neither. Use the GCP Billing export for those charges.
+
+An advisor's tokens are billed at the advisor model's rates. Anthropic's advisor page does not say whether fast mode or US-only inference on the main request applies to them, so the tool prices them at the standard rate.
+
+The dashboard footer prints the same lines as the report. Its dollar amounts use the browser's number format, so a total over $1,000 shows a thousands separator that the text report does not, and an amount under half a cent shows as `$0.00` where the report shows `<$0.01`.
+
+Batch inference and provisioned throughput on Amazon Bedrock have their own prices and are not priced. Use AWS Cost Explorer for those.
 
 ## Region
 

@@ -61,6 +61,10 @@ function count(value: unknown) {
  * Prefers cache_creation 5m/1h breakdown when present. An empty or all-zero
  * breakdown says nothing about the split, so the flat
  * cache_creation_input_tokens count is used instead of dropping it.
+ *
+ * Only the exact values "fast" for speed and "us" for inference_geo mark a
+ * charge. Anything else, such as "standard", "" or "global", is the usual
+ * rate. A search count that is not a number counts as no searches.
  */
 export function normalizeUsage(raw: RawUsage = {}): Usage {
   const breakdown = isPlainObject(raw.cache_creation) ? raw.cache_creation : {};
@@ -71,6 +75,8 @@ export function normalizeUsage(raw: RawUsage = {}): Usage {
   const cacheWrite5m = hasBreakdown ? breakdown5m : 0;
   const cacheWrite1h = hasBreakdown ? breakdown1h : 0;
   const cacheWrite = hasBreakdown ? cacheWrite5m + cacheWrite1h : count(raw.cache_creation_input_tokens);
+  const tools = isPlainObject(raw.server_tool_use) ? raw.server_tool_use : {};
+  const searches = count(tools.web_search_requests);
 
   return {
     cacheRead: count(raw.cache_read_input_tokens),
@@ -80,6 +86,9 @@ export function normalizeUsage(raw: RawUsage = {}): Usage {
     hasCacheBreakdown: hasBreakdown,
     input: count(raw.input_tokens),
     output: count(raw.output_tokens),
+    ...(raw.speed === "fast" && { fast: true }),
+    ...(raw.inference_geo === "us" && { usGeo: true }),
+    ...(searches > 0 && { webSearches: searches }),
   };
 }
 
@@ -104,6 +113,9 @@ export function advisorUsagesFromRaw(raw: RawUsage = {}): { model: string; usage
     const model = iteration.model;
     if (typeof model !== "string" || model.length === 0) continue;
 
+    // Only the iteration's own fields are read. Anthropic's advisor page shows no speed or inference_geo on an
+    // iteration, and does not say whether the main request's fast mode or US-only inference applies to the
+    // advisor's tokens. They are priced at the advisor model's standard rate until it does.
     advisors.push({ model, usage: normalizeUsage(iteration) });
   }
 

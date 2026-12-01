@@ -11,6 +11,7 @@ import {
   undatedLines,
   warningLines,
 } from "./table.ts";
+import { surchargeLines } from "./surcharges.ts";
 import type { MonthlyResult, ReportOptions } from "../types.ts";
 
 // "2025-01" as "January 2025".
@@ -54,6 +55,7 @@ export function renderMonthlyTable(
   lines.push(...undatedLines(skippedUndated));
   lines.push(...archiveLines(result));
   lines.push(...warningLines(result, { region, pricingFile }));
+  lines.push(...surchargeLines(result.surcharges));
 
   if (showNote) lines.push(...noteLines(reconcileNote([provider])));
   return lines.join("\n");

@@ -2,6 +2,7 @@ import { budgetJson } from "./budget.ts";
 import { compareJson } from "./compare.ts";
 import { formatJson, orderedGroups, roundCost } from "./format.ts";
 import { skippedLines } from "./skipped.ts";
+import { surchargesJson } from "./surcharges.ts";
 import type { Provider } from "../providers.ts";
 import type { AggregateResult, BudgetReport, CompareReport, Grouping } from "../types.ts";
 
@@ -34,6 +35,7 @@ export function buildUsageProfile(result: AggregateResult, { groupBy }: { groupB
     skippedLines: skippedLines(parse),
     total: roundCost(total),
     unknownModels,
+    ...surchargesJson(result.surcharges),
     ...groupedJson(result, groupBy),
   };
 }
@@ -57,6 +59,7 @@ export function renderJson(
     region?: string;
   },
 ) {
+  // `grouped` carries the surcharges key, when the scan had any, with the groups.
   const { archivedTranscripts, notInRegion, skippedLines, total, unknownModels, ...grouped } = buildUsageProfile(
     result,
     { groupBy },

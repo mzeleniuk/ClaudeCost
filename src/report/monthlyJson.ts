@@ -2,6 +2,7 @@ import { sortedMonths } from "../aggregate.ts";
 import { budgetJson } from "./budget.ts";
 import { formatJson, roundCost } from "./format.ts";
 import { skippedLines } from "./skipped.ts";
+import { surchargesJson } from "./surcharges.ts";
 import type { Provider } from "../providers.ts";
 import type { BudgetReport, MonthlyResult, Totals } from "../types.ts";
 
@@ -12,6 +13,7 @@ export function buildMonthlyProfile({
   notInRegion,
   parse,
   skippedUndated,
+  surcharges,
   total,
   unknownModels,
 }: MonthlyResult) {
@@ -32,6 +34,7 @@ export function buildMonthlyProfile({
     skippedUndated,
     total: roundCost(total),
     unknownModels,
+    ...surchargesJson(surcharges),
   };
 }
 
@@ -61,5 +64,6 @@ export function renderMonthlyJson(
     skippedUndated: profile.skippedUndated,
     total: profile.total,
     unknownModels: profile.unknownModels,
+    ...(profile.surcharges && { surcharges: profile.surcharges }),
   });
 }

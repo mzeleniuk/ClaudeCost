@@ -1,7 +1,7 @@
 import { emptyParseStats } from "./parse.ts";
 import { priceForModel, computeCost } from "./pricing.ts";
 import { dayKey, monthKey } from "./since.ts";
-import { addUsage, emptyTotals } from "./totals.ts";
+import { addSurcharges, addUsage, emptySurcharges, emptyTotals, hasSurcharges } from "./totals.ts";
 
 import type {
   AggregateResult,
@@ -49,6 +49,7 @@ async function sumEvents(
   const notInRegion = new Set<string>();
   const total = emptyTotals();
   const unknownModels = new Set<string>();
+  const surcharges = emptySurcharges();
 
   for await (const event of events) {
     if (since && (!event.ts || event.ts < since)) continue;
@@ -67,6 +68,7 @@ async function sumEvents(
 
     for (const bucket of buckets) addUsage(bucket, event.usage, cost);
     addUsage(total, event.usage, cost);
+    addSurcharges(surcharges, price, event);
   }
 
   return {
@@ -75,6 +77,7 @@ async function sumEvents(
     parse,
     total,
     unknownModels: [...unknownModels].filter((m) => m && m !== "unknown"),
+    ...(hasSurcharges(surcharges) && { surcharges }),
   };
 }
 

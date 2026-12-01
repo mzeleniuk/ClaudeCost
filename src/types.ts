@@ -15,6 +15,12 @@ export interface Usage {
   cacheWrite5m?: number | null;
   cacheWrite1h?: number | null;
   hasCacheBreakdown: boolean;
+  // The request ran in fast mode, which costs more per token.
+  fast?: boolean;
+  // Inference was pinned to the US with inference_geo, which costs more per token.
+  usGeo?: boolean;
+  // Web searches the request made, which are charged on top of the tokens.
+  webSearches?: number;
 }
 
 // The four token counts that make up a request's total.
@@ -42,6 +48,9 @@ export interface RawUsage extends Record<string, unknown> {
     ephemeral_1h_input_tokens?: number;
   };
   iterations?: unknown[];
+  speed?: string;
+  inference_geo?: string;
+  server_tool_use?: { web_search_requests?: number } & Record<string, unknown>;
 }
 
 /**
@@ -99,8 +108,17 @@ export interface Rates {
  * A pricing table entry. Prompts over `longContext.threshold` tokens are
  * billed at the `longContext` rates. `_unknown` marks the $0 placeholder for
  * unlisted models, and `_notInRegion` marks models the endpoint does not list.
+ * `_surcharges` marks entries priced for the Claude API, where fast mode,
+ * US-only inference and web searches add to the token rates. `_fast` marks
+ * the models that have fast mode there.
  */
-export type Price = Rates & { longContext?: Rates & { threshold: number }; _unknown?: true; _notInRegion?: true };
+export type Price = Rates & {
+  _fast?: true;
+  _notInRegion?: true;
+  _surcharges?: true;
+  _unknown?: true;
+  longContext?: Rates & { threshold: number };
+};
 
 export interface PricingTable {
   [x: string]: Price;
@@ -115,12 +133,27 @@ export interface Totals {
   messages: number;
 }
 
+/**
+ * What the Claude API charged beyond the token rates, in a scan. Each `usd`
+ * is the extra cost that one charge added, so the base cost plus the three
+ * of them is the total. A message with more than one charge counts toward
+ * each. `fastWithoutMode` lists models that a transcript marked fast but
+ * that have no fast mode, so they were priced at the standard rate.
+ */
+export interface Surcharges {
+  fast: { messages: number; usd: number };
+  fastWithoutMode: string[];
+  usGeo: { messages: number; usd: number };
+  webSearch: { searches: number; usd: number };
+}
+
 export interface PricingSummary {
+  archivedTranscripts: number;
+  notInRegion: string[];
+  parse: ParseStats;
+  surcharges?: Surcharges;
   total: Totals;
   unknownModels: string[];
-  notInRegion: string[];
-  archivedTranscripts: number;
-  parse: ParseStats;
 }
 
 // What a report breaks its totals down by. null reports one total.
@@ -260,5 +293,12 @@ export interface DashboardData {
   since: string | null;
   timezone: string;
   version: 1;
-  warnings: { unknownModels: string[]; notInRegion: string[]; archivedTranscripts: number; skippedUndated: number };
+  warnings: {
+    archivedTranscripts: number;
+    notInRegion: string[];
+    skippedUndated: number;
+    // Claude API charges beyond the token rates. Left out when no message had one.
+    surcharges?: Surcharges;
+    unknownModels: string[];
+  };
 }

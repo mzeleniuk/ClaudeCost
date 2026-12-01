@@ -2,6 +2,7 @@ import path from "node:path";
 
 import { costBreakdown, priceForModel } from "../pricing.ts";
 import { dayKey } from "../since.ts";
+import { addSurcharges, emptySurcharges, hasSurcharges } from "../totals.ts";
 import { createProjectDecoder } from "./projects.ts";
 import type { Provider } from "../providers.ts";
 import type { DashboardData, DashboardProject, PricingTable, UsageEvent } from "../types.ts";
@@ -137,16 +138,18 @@ export function collectDashboard(
     decodeProject = createProjectDecoder(),
   }: { since?: Date | null; now?: Date; decodeProject?: (folder: string) => DashboardProject } = {},
 ): DashboardData {
-  const modelIndexes: Map<string, number> = new Map();
-  const folderIndexes: Map<string, number> = new Map();
   const cells: Map<string, Cell> = new Map();
-  const sessions: Map<string, { profile: number; project: number; first: string; last: string }> = new Map();
-  const unknownModels = new Set<string>();
+  const folderIndexes: Map<string, number> = new Map();
+  const modelIndexes: Map<string, number> = new Map();
   const notInRegion = new Set<string>();
+  const sessions: Map<string, { profile: number; project: number; first: string; last: string }> = new Map();
+  const surcharges = emptySurcharges();
+  const unknownModels = new Set<string>();
+
   let archivedTranscripts = 0;
-  let skippedUndated = 0;
   let firstDay = "";
   let lastDay = "";
+  let skippedUndated = 0;
 
   for (const [profile, source] of sources.entries()) {
     const archived: Set<string> = new Set<string>();
@@ -169,14 +172,22 @@ export function collectDashboard(
       if (price._unknown) unknownModels.add(event.model);
 
       const { usage } = event;
+
+      addSurcharges(surcharges, price, event);
+
       const parts = costBreakdown(price, usage);
       const cost = parts.input + parts.output + parts.cacheWrite + parts.cacheRead;
+      // The same message with every cache token billed as plain input. A fast or US-only request and its
+      // searches are not a caching effect, so they stay in the uncached price too.
       const uncached = costBreakdown(price, {
         input: usage.input + usage.cacheRead + usage.cacheWrite,
         output: usage.output,
         cacheRead: 0,
         cacheWrite: 0,
         hasCacheBreakdown: false,
+        fast: usage.fast,
+        usGeo: usage.usGeo,
+        webSearches: usage.webSearches,
       });
       const uncachedCost = uncached.input + uncached.output;
 
@@ -337,6 +348,7 @@ export function collectDashboard(
       notInRegion: [...notInRegion],
       archivedTranscripts,
       skippedUndated,
+      ...(hasSurcharges(surcharges) && { surcharges }),
     },
   };
 }

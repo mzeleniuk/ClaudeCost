@@ -1,5 +1,5 @@
 import { reconcileNote } from "../providers.ts";
-import { sumTotals } from "../totals.ts";
+import { sumSurcharges, sumTotals } from "../totals.ts";
 import { budgetJson } from "./budget.ts";
 import { compareJson } from "./compare.ts";
 import { renderProfilesCsv } from "./csv.ts";
@@ -7,6 +7,7 @@ import { COST_COLUMNS, formatJson, renderGrid, roundCost } from "./format.ts";
 import { buildUsageProfile } from "./json.ts";
 import { buildMonthlyProfile } from "./monthlyJson.ts";
 import { renderMonthlyTable } from "./monthlyTable.ts";
+import { surchargeLines, surchargesJson } from "./surcharges.ts";
 import { INDENT, headingLines, noteLines, renderTable } from "./table.ts";
 import type { Provider } from "../providers.ts";
 import type {
@@ -30,6 +31,11 @@ export interface ProfileReport<R extends PricingSummary> {
 
 function profilesTotal(reports: ProfileReport<PricingSummary>[]) {
   return roundCost(sumTotals(reports.map((report) => report.result.total)));
+}
+
+// The charges beyond the token rates, added up over every profile. Nothing when no profile had one.
+function profilesSurcharges(reports: ProfileReport<PricingSummary>[]) {
+  return sumSurcharges(reports.map((report) => report.result.surcharges));
 }
 
 function buildProfilesUsage(
@@ -57,6 +63,7 @@ function buildProfilesUsage(
       region,
       ...buildUsageProfile(result, { groupBy }),
     })),
+    ...surchargesJson(profilesSurcharges(reports)),
     total: profilesTotal(reports),
   };
 }
@@ -78,6 +85,7 @@ function buildProfilesMonthly(
       ...buildMonthlyProfile(result),
     })),
     skippedUndated: reports.reduce((sum, report) => sum + report.result.skippedUndated, 0),
+    ...surchargesJson(profilesSurcharges(reports)),
     total: profilesTotal(reports),
   };
 }
@@ -151,6 +159,9 @@ export function renderProfileReports(
     ...sections,
     ...headingLines("All profiles"),
     ...summary.map((line, i) => (i === 0 ? "  ⎿  " : INDENT) + line),
+    ...(reports.filter((report) => report.result.surcharges).length > 1
+      ? surchargeLines(profilesSurcharges(reports))
+      : []),
     ...noteLines(reconcileNote(reports.map((report) => report.provider))),
   ].join("\n");
 }

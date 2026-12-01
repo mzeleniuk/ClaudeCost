@@ -727,3 +727,70 @@ test("project decoding gives up on symlink loops instead of hanging", () => {
   assert.equal(project.folder, folder);
   assert.ok(Date.now() - started < 2000);
 });
+
+// The page data rounds money to six places, so the expected values do too.
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+
+// A Claude API price with fast mode, in round numbers.
+const API_PRICING: PricingTable = {
+  "claude-test-a": { ...PRICING["claude-test-a"], _surcharges: true, _fast: true },
+};
+
+test("a fast, US-only message with searches keeps its surcharges in every cost column and in the uncached cost", () => {
+  // 1M plain input, 1M output, 1M cache read and 1M cache write. At $1, $2, $0.10 and $1.25 per million:
+  //   standard 1 + 2 + 0.1 + 1.25 = 4.35, which fast mode doubles and US-only inference raises by 10%.
+  const fastUs = { ...usage(M, M, M, M), fast: true, usGeo: true, webSearches: 2 };
+  const e = event([2026, 2, 10, 9, 0], "claude-test-a", fastUs, ["foo", "s1.jsonl"]);
+
+  const data = collectDashboard([source([e], { pricing: API_PRICING })], { now: NOW, decodeProject });
+  const cost = 4.35 * 2.2 + 0.02;
+
+  assert.equal(data.facts.cost[0], round6(cost));
+
+  // The four columns still add up to the cost, searches in the input column.
+  const parts = [data.facts.costInput, data.facts.costOutput, data.facts.costCacheWrite, data.facts.costCacheRead].map(
+    (column) => column[0],
+  );
+
+  assert.equal(round6(parts.reduce((sum, part) => sum + part, 0)), round6(cost));
+  assert.equal(data.facts.costInput[0], round6(1 * 2.2 + 0.02));
+  assert.equal(data.facts.costCacheRead[0], round6(0.1 * 2.2));
+
+  // With every cache token billed as plain input the message is 3M input and 1M output, doubled and raised
+  // by 10%, plus the searches. A price that dropped the surcharges would give 3 + 2 = 5 here.
+  assert.equal(data.facts.uncachedCost[0], round6((3 * 1 + 2) * 2.2 + 0.02));
+});
+
+test("the same message on Vertex AI or Bedrock prices at the standard rate everywhere", () => {
+  const fastUs = { ...usage(M, M, M, M), fast: true, usGeo: true, webSearches: 2 };
+  const e = event([2026, 2, 10, 9, 0], "claude-test-a", fastUs, ["foo", "s1.jsonl"]);
+  const data = collectDashboard([source([e])], { now: NOW, decodeProject });
+
+  assert.equal(data.facts.cost[0], round6(4.35));
+  assert.equal(data.facts.uncachedCost[0], round6(5));
+  assert.equal("surcharges" in data.warnings, false);
+});
+
+test("the dashboard warnings add up each charge, and leave the key out when there is none", () => {
+  const list = [
+    event([2026, 2, 10, 9, 0], "claude-test-a", { ...usage(M, M), fast: true }, ["foo", "s1.jsonl"]),
+    event([2026, 2, 10, 9, 5], "claude-test-a", { ...usage(M, M), usGeo: true, webSearches: 3 }, ["foo", "s2.jsonl"]),
+    event([2026, 2, 10, 9, 9], "claude-test-a", usage(M, M), ["foo", "s3.jsonl"]),
+  ];
+
+  const { surcharges } = collectDashboard([source(list, { pricing: API_PRICING })], {
+    now: NOW,
+    decodeProject,
+  }).warnings;
+
+  assert.ok(surcharges);
+  assert.equal(surcharges.fast.messages, 1);
+  assert.equal(surcharges.fast.usd, 3);
+  assert.equal(surcharges.usGeo.messages, 1);
+  assert.equal(round6(surcharges.usGeo.usd), 0.3);
+  assert.equal(surcharges.webSearch.searches, 3);
+  assert.equal(round6(surcharges.webSearch.usd), 0.03);
+
+  const none = collectDashboard([source(list.slice(2), { pricing: API_PRICING })], { now: NOW, decodeProject });
+  assert.equal("surcharges" in none.warnings, false);
+});

@@ -1,14 +1,15 @@
 import { DEFAULT_PROVIDER, reconcileNote } from "../providers.ts";
 import { DEFAULT_REGION, describeRegion } from "../regions.ts";
 import { formatLocalDateTime } from "../since.ts";
-import { bold, dim, orderedGroups, renderGrid, warn } from "./format.ts";
+import { INDENT, bold, dim, orderedGroups, renderGrid, warn } from "./format.ts";
+import { surchargeLines } from "./surcharges.ts";
 import type { AggregateResult, Grouping, PricingSummary, ReportOptions } from "../types.ts";
 
 // The note for the default provider.
 export const RECONCILE_NOTE = reconcileNote([DEFAULT_PROVIDER]);
 
-// Section bodies sit under the "  ⎿  " branch.
-export const INDENT = "     ";
+// Section bodies sit under the "  ⎿  " branch. It is in format.ts so report files can share it.
+export { INDENT };
 
 // Report heading in the style of a Claude Code tool call.
 export function headingLines(title: string = "Claude Code usage", subtitle?: string): string[] {
@@ -104,6 +105,7 @@ export function renderTable(
     ...undatedLines(result.skippedUndated),
     ...archiveLines(result),
     ...warningLines(result, { region, pricingFile }),
+    ...surchargeLines(result.surcharges),
   ];
 
   if (showNote) lines.push(...noteLines(reconcileNote([provider])));

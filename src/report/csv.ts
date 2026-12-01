@@ -1,6 +1,8 @@
 import { sortedMonths } from "../aggregate.ts";
+import { sumSurcharges } from "../totals.ts";
 import { byCostDesc, fmtNum, orderedGroups, roundUSD } from "./format.ts";
 import { undatedMessage } from "./skipped.ts";
+import { surchargeNotes } from "./surcharges.ts";
 import { notInRegionMessages } from "./unpriced.ts";
 import type { ProfileReports } from "./profiles.ts";
 import type { AggregateResult, Grouping, MonthlyResult, PricingSummary, Totals } from "../types.ts";
@@ -65,8 +67,8 @@ function monthlyRows(result: MonthlyResult): CsvRow[] {
 /**
  * Stderr warnings for what a table or a JSON report says in the report and a
  * CSV cannot: models the endpoint does not offer, usage kept from deleted
- * transcripts and messages without a timestamp. Each scan comes with the
- * region it was priced at.
+ * transcripts, messages without a timestamp and Claude API charges beyond the
+ * token rates. Each scan comes with the region it was priced at.
  */
 export function csvNotes(scans: { region: string; result: PricingSummary & { skippedUndated: number } }[]): string[] {
   const archived = scans.reduce((sum, { result }) => sum + result.archivedTranscripts, 0);
@@ -80,6 +82,7 @@ export function csvNotes(scans: { region: string; result: PricingSummary & { ski
         ]
       : []),
     ...(undated ? [undated] : []),
+    ...surchargeNotes(sumSurcharges(scans.map(({ result }) => result.surcharges))),
   ];
 }
 

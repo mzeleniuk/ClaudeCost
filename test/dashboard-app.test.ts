@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { stripVTControlCharacters } from "node:util";
 
 import { collectDashboard } from "../src/dashboard/collect.ts";
 import { readApp } from "../src/dashboard/render.ts";
-import type { DashboardData, DashboardFacts } from "../src/types.ts";
+import { surchargeLines } from "../src/report/surcharges.ts";
+import type { DashboardData, DashboardFacts, Surcharges } from "../src/types.ts";
 
 const app = readApp(path.join(import.meta.dirname, "../src/dashboard"));
 
@@ -561,4 +563,55 @@ test("the footer names each provider's bill once, in the fixed order, whatever o
     /Check the GCP Billing export and the AWS Cost Explorer for real numbers\./,
   );
   assert.match(render([])[1], /Check the GCP Billing export for real numbers\./);
+});
+
+test("the footer says what each charge added, in the words of the text report", () => {
+  const footer = app.slice(marker("footer start"), marker("footer end"));
+
+  const render = (surcharges: Surcharges | undefined) => {
+    const data = { ...dashboard(), warnings: { ...dashboard().warnings, ...(surcharges && { surcharges }) } };
+    const host = new Element();
+    const context = vm.createContext({
+      Intl,
+      URLSearchParams,
+      location: { hash: "", pathname: "/dashboard.html", search: "" },
+      history: { replaceState() {} },
+      document: {
+        getElementById: (id: string) => (id === "claude-cost-data" ? { textContent: JSON.stringify(data) } : host),
+        createElement: () => new Element(),
+        createTextNode: (textContent: string) => ({ textContent }),
+      },
+    });
+
+    vm.runInContext(`${calculations}\n${footer}\nrenderFooter();`, context);
+    return host.children.map((paragraph) => paragraph.textContent);
+  };
+
+  const surcharges: Surcharges = {
+    fast: { messages: 2, usd: 58.4 },
+    usGeo: { messages: 1, usd: 8.76 },
+    webSearch: { searches: 1, usd: 0.01 },
+    fastWithoutMode: ["claude-sonnet-5-5"],
+  };
+
+  const page = render(surcharges);
+
+  // Every line of the text report appears on the page, with the same words and figures.
+  for (const line of surchargeLines(surcharges)) {
+    const text = stripVTControlCharacters(line).trim();
+    if (!text || text.startsWith("claude-")) continue;
+
+    const wanted = text.startsWith("⚠") ? text.replace("⚠ ", "") : text;
+
+    assert.ok(
+      page.some((paragraph) => paragraph.startsWith(wanted.replace(/ Priced at the standard rate$/, ""))),
+      `the footer has: ${wanted}`,
+    );
+  }
+
+  assert.ok(page.includes("Web search added $0.01 for 1 search."));
+  assert.ok(page.some((paragraph) => paragraph.endsWith("claude-sonnet-5-5")));
+
+  // No charge, no line.
+  assert.ok(render(undefined).every((paragraph) => !/added|Marked fast/.test(paragraph)));
 });
