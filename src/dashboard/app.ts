@@ -1916,11 +1916,18 @@ function renderAgents() {
 // Footer
 // =============================================================================
 
+// @test footer start
 // Where each provider's real bill is. The page cannot import src/providers.ts, so a test keeps the two in step.
 const BILLING_SOURCES: Record<string, string> = {
   vertex: "GCP Billing export",
   anthropic: "Claude Console usage page",
+  bedrock: "AWS Cost Explorer",
 };
+
+// "A", "A and B", "A, B and C".
+function joinNames(names: string[]) {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
 
 function renderFooter() {
   const unique = (list: string[]) => [...new Set(list.filter(Boolean))];
@@ -1941,7 +1948,7 @@ function renderFooter() {
   const w = data.warnings;
   const lines = [
     meta.join(" · "),
-    `Estimates priced from local transcripts. Check ${bills.join(" and ") || `the ${BILLING_SOURCES.vertex}`} for real numbers.`,
+    `Estimates priced from local transcripts. Check ${joinNames(bills) || `the ${BILLING_SOURCES.vertex}`} for real numbers.`,
   ];
 
   if (w.unknownModels.length) lines.push(`Unknown models priced at $0: ${w.unknownModels.join(", ")}`);
@@ -1957,6 +1964,7 @@ function renderFooter() {
     lines.map((text) => h("p", { text })),
   );
 }
+// @test footer end
 
 // =============================================================================
 // Render

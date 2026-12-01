@@ -511,3 +511,54 @@ test("dashboard keeps other link settings when the range changes", () => {
   assert.equal(params.get("profile"), "0");
   assert.equal(params.get("theme"), "light");
 });
+
+test("the footer names each provider's bill once, in the fixed order, whatever order the profiles come in", () => {
+  const footer = app.slice(marker("footer start"), marker("footer end"));
+  const source = (provider: string) => ({
+    name: provider,
+    provider,
+    region: "global",
+    pricingFile: "pricing.config.json",
+  });
+
+  // The footer is the last paragraph list the page fills into #foot.
+  const render = (providers: string[]) => {
+    const data = { ...dashboard(), profiles: providers.map(source) };
+    const host = new Element();
+    const context = vm.createContext({
+      Intl,
+      URLSearchParams,
+      location: { hash: "", pathname: "/dashboard.html", search: "" },
+      history: { replaceState() {} },
+      document: {
+        getElementById: (id: string) => (id === "claude-cost-data" ? { textContent: JSON.stringify(data) } : host),
+        createElement: () => new Element(),
+        createTextNode: (textContent: string) => ({ textContent }),
+      },
+    });
+
+    vm.runInContext(`${calculations}\n${footer}\nrenderFooter();`, context);
+    return host.children.map((paragraph) => paragraph.textContent);
+  };
+
+  const bills = "the GCP Billing export, the Claude Console usage page and the AWS Cost Explorer";
+
+  for (const order of [
+    ["vertex", "anthropic", "bedrock"],
+    ["bedrock", "vertex", "anthropic"],
+    ["anthropic", "bedrock", "vertex"],
+    ["bedrock", "anthropic", "vertex", "bedrock"],
+  ]) {
+    const [meta, note] = render(order);
+
+    assert.ok(note.includes(`Check ${bills} for real numbers.`), `${order.join()}: ${note}`);
+    assert.match(meta, /provider [a-z, ]+ · region global/, order.join());
+  }
+
+  assert.match(render(["bedrock"])[1], /Check the AWS Cost Explorer for real numbers\./);
+  assert.match(
+    render(["bedrock", "vertex"])[1],
+    /Check the GCP Billing export and the AWS Cost Explorer for real numbers\./,
+  );
+  assert.match(render([])[1], /Check the GCP Billing export for real numbers\./);
+});

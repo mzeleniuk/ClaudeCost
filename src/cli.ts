@@ -11,7 +11,7 @@ import { loadPricing, priceForModel } from "./pricing.ts";
 import { labelProjects, projectFolderOf } from "./projectGroups.ts";
 import { loadProfiles } from "./profiles.ts";
 import { PROVIDERS, checkProviderRegion, validateProvider } from "./providers.ts";
-import { DEFAULT_REGION, REGIONS, validateRegion } from "./regions.ts";
+import { BEDROCK_REGIONS, DEFAULT_REGION, VERTEX_REGIONS, validateRegion } from "./regions.ts";
 import { loadSettings } from "./settings.ts";
 import { monthKey, parseSince, startOfMonth } from "./since.ts";
 import { expandHome, resolveTranscriptDirs } from "./config.ts";
@@ -55,7 +55,7 @@ const DEFAULT_PRICING_NAME = "pricing.config.json";
 const DEFAULT_DASHBOARD_NAME = "dashboard.html";
 
 const HELP = `
-claude-cost — approximate local cost tracking for Claude Code (Vertex AI or the Claude API)
+claude-cost — approximate local cost tracking for Claude Code (Vertex AI, Amazon Bedrock or the Claude API)
 
 USAGE
   claude-cost [options]
@@ -92,12 +92,13 @@ OPTIONS
                       Overrides any per-profile pricing file.
   --provider <name>   Who bills your usage: ${PROVIDERS.join(", ")}. Default: vertex.
                       Overrides the provider in settings.config.json and in
-                      profiles. Both use the rates in pricing.config.json.
-  --region <name>     Vertex AI endpoint you call. Non-global endpoints
-                      cost 10% more. Overrides the region in
-                      settings.config.json and in profiles. The anthropic
-                      provider has only the global endpoint.
-                      ${REGIONS.join(", ")}
+                      profiles. All use the rates in pricing.config.json.
+  --region <name>     Endpoint you call. Non-global endpoints cost 10% more.
+                      Overrides the region in settings.config.json and in
+                      profiles. Each provider has its own:
+                      vertex: ${VERTEX_REGIONS.join(", ")}
+                      bedrock: ${BEDROCK_REGIONS.join(", ")}
+                      anthropic: global
   --compare previous  Set the period --since or --monthly picks against the
                       period of the same length right before it, and print the
                       change in cost. For --monthly, that is the same stretch
@@ -302,7 +303,7 @@ export function resolveSource({
     provider,
     region,
     pricingFile: pricingPath ?? DEFAULT_PRICING_NAME,
-    pricing: loadPricing(pricingPath, region),
+    pricing: loadPricing(pricingPath, region, provider),
   };
 }
 

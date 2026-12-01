@@ -48,6 +48,6 @@ Add `--json` when you need to compare or add up numbers yourself. Otherwise the 
 
 The user may run more than one Claude config directory. Each one shows up as a profile with its own table, followed by an "All profiles" total. Lead with the overall total, then the split by profile or model if it helps answer the question.
 
-The figures are estimates priced from `pricing.config.json`. Say so once, briefly. The report ends with the bill to check: the GCP Billing export for Vertex AI, or the Claude Console usage page for the Claude API. Repeat that name.
+The figures are estimates priced from `pricing.config.json`. Say so once, briefly. The report ends with the bill to check: the GCP Billing export for Vertex AI, AWS Cost Explorer for Amazon Bedrock, or the Claude Console usage page for the Claude API. Repeat that name.
 
-If the output lists unknown models or models "Not offered at the ... endpoint", mention it. Unknown models cost $0 in the report, so the total is too low. The endpoint warning usually means the region setting is wrong. The Claude API provider has only the global endpoint, so it never prints that warning.
+If the output lists unknown models or models "Not offered at the ... endpoint", mention it. Unknown models cost $0 in the report, so the total is too low. The endpoint warning usually means the region setting is wrong. Only Vertex AI prints that warning. Amazon Bedrock and the Claude API have no list of models per endpoint to check.

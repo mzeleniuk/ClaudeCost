@@ -1,10 +1,11 @@
-import { PROJECT_ROOT } from "./paths.ts";
 import path from "node:path";
 
+import { PROJECT_ROOT } from "./paths.ts";
+import { DEFAULT_PROVIDER } from "./providers.ts";
+import type { Provider } from "./providers.ts";
 import { DEFAULT_REGION, regionMultiplier, regionOffers } from "./regions.ts";
-import { isPlainObject, readJsonObject } from "./validate.ts";
-
 import type { Price, PricingTable, Rates, Usage } from "./types.ts";
+import { isPlainObject, readJsonObject } from "./validate.ts";
 
 const DEFAULT_PRICING_PATH = path.join(PROJECT_ROOT, "pricing.config.json");
 const PRICE_FIELDS: readonly (keyof Rates)[] = ["input", "output", "cacheWrite", "cacheWrite1h", "cacheRead"];
@@ -77,11 +78,17 @@ function scaleRates<T extends Rates>(rates: T, multiplier: number): T {
 }
 
 /**
- * Convert global-endpoint prices to the given Vertex endpoint's prices.
- * Entries the endpoint does not list are still priced, and are marked
- * `_notInRegion` so reports can flag a likely wrong region setting.
+ * Convert global-endpoint prices to the given endpoint's prices. Vertex AI
+ * entries the endpoint does not list are still priced, and are marked
+ * `_notInRegion` so reports can flag a likely wrong region setting. Only
+ * Vertex AI has model lists to check against, so the other providers mark
+ * nothing.
  */
-function applyRegion(pricing: PricingTable, region: string = DEFAULT_REGION): PricingTable {
+function applyRegion(
+  pricing: PricingTable,
+  region: string = DEFAULT_REGION,
+  provider: Provider = DEFAULT_PROVIDER,
+): PricingTable {
   const multiplier = regionMultiplier(region);
   const result: PricingTable = {};
 
@@ -92,7 +99,7 @@ function applyRegion(pricing: PricingTable, region: string = DEFAULT_REGION): Pr
       entry.longContext = scaleRates(rates.longContext, multiplier);
     }
 
-    if (!regionOffers(region, key)) entry._notInRegion = true;
+    if (provider === "vertex" && !regionOffers(region, key)) entry._notInRegion = true;
     result[key] = entry;
   }
 
@@ -101,14 +108,18 @@ function applyRegion(pricing: PricingTable, region: string = DEFAULT_REGION): Pr
 
 /**
  * Load the pricing table. Prices are USD per 1,000,000 tokens at the global
- * endpoint, converted to `region`'s prices.
+ * endpoint, converted to `region`'s prices for `provider`.
  * Users can override by editing pricing.config.json or passing --pricing.
  */
-export function loadPricing(customPath?: string, region: string = DEFAULT_REGION): PricingTable {
+export function loadPricing(
+  customPath?: string,
+  region: string = DEFAULT_REGION,
+  provider: Provider = DEFAULT_PROVIDER,
+): PricingTable {
   const filePath = customPath || DEFAULT_PRICING_PATH;
   const pricing = parsePricing(readJsonObject(filePath, "pricing"), filePath);
 
-  return applyRegion(pricing, region);
+  return applyRegion(pricing, region, provider);
 }
 
 /**

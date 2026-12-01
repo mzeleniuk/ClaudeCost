@@ -389,10 +389,10 @@ test("--provider anthropic does not take a regional endpoint, and the message na
 });
 
 test("--provider rejects an unknown backend before scanning", async () => {
-  const result = await cliResult(["--provider", "bedrock"]);
+  const result = await cliResult(["--provider", "azure"]);
 
   assert.equal(result.code, 1);
-  assert.match(result.stderr, /unknown provider "bedrock" in --provider\. Use one of: vertex, anthropic\./);
+  assert.match(result.stderr, /unknown provider "azure" in --provider\. Use one of: vertex, anthropic, bedrock\./);
 });
 
 test("--provider anthropic adds nothing to the header of a table", async () => {

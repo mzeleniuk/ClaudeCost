@@ -1,6 +1,6 @@
 {
   "name": "claude-cost",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "private": true,
   "description": "Approximate local cost tracking for Claude Code by parsing session transcripts.",
   "type": "module",
@@ -37,6 +37,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p src/dashboard/tsconfig.json"
   },
   "keywords": [
+    "bedrock",
     "claude-code",
     "claude",
     "cli",

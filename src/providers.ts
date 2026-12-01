@@ -1,11 +1,12 @@
-import { DEFAULT_REGION, REGIONS } from "./regions.ts";
+import { BEDROCK_REGIONS, DEFAULT_REGION, VERTEX_REGIONS } from "./regions.ts";
 
 /**
- * Billing backends claude-cost can price usage for. Both use the rates in
- * pricing.config.json: Vertex AI's global endpoint and the Claude API charge
- * the same list prices. Vertex AI adds regional endpoints on top.
+ * Billing backends claude-cost can price usage for. All use the rates in
+ * pricing.config.json: the global endpoints of Vertex AI and Amazon Bedrock
+ * and the Claude API charge the same list prices. Vertex AI and Bedrock add
+ * 10% for a regional endpoint.
  */
-export const PROVIDERS = ["vertex", "anthropic"] as const;
+export const PROVIDERS = ["vertex", "anthropic", "bedrock"] as const;
 
 export type Provider = (typeof PROVIDERS)[number];
 
@@ -24,29 +25,42 @@ export function validateProvider(provider: string, source: string): Provider {
   return provider;
 }
 
-// Vertex AI has endpoints in several regions. The Claude API has only the global one.
-function providerRegions(provider: Provider): readonly string[] {
-  return provider === "vertex" ? REGIONS : [DEFAULT_REGION];
-}
+// The endpoints each provider has. The Claude API has only the global one.
+const PROVIDER_REGIONS: Record<Provider, readonly string[]> = {
+  vertex: VERTEX_REGIONS,
+  anthropic: [DEFAULT_REGION],
+  bedrock: BEDROCK_REGIONS,
+};
 
 /**
  * Throw when `provider` has no endpoint in `region`. `source` names where the
  * region came from, so the message points at the setting to change.
  */
 export function checkProviderRegion(provider: Provider, region: string, source: string) {
-  if (providerRegions(provider).includes(region)) return;
+  const regions = PROVIDER_REGIONS[provider];
 
-  throw new Error(
-    `region "${region}" in ${source} does not apply to provider "${provider}", which has one ${DEFAULT_REGION} endpoint. ` +
-      `Use region "${DEFAULT_REGION}" or provider "${DEFAULT_PROVIDER}".`,
-  );
+  if (regions.includes(region)) return;
+
+  const [only] = regions;
+  const choices =
+    regions.length === 1
+      ? `has one ${only} endpoint. Use region "${only}" or provider "${DEFAULT_PROVIDER}".`
+      : `has: ${regions.join(", ")}.`;
+
+  throw new Error(`region "${region}" in ${source} does not apply to provider "${provider}", which ${choices}`);
 }
 
 // Where each provider's real bill is.
 const BILLING_SOURCES: Record<Provider, string> = {
   vertex: "GCP Billing export",
   anthropic: "Claude Console usage page",
+  bedrock: "AWS Cost Explorer",
 };
+
+// "A", "A and B", "A, B and C".
+export function joinNames(names: readonly string[]) {
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
 
 /**
  * The names of the bills to check these providers against. They come in
@@ -61,5 +75,5 @@ export function billingSources(providers: readonly Provider[]) {
 // The note under a report.
 export function reconcileNote(providers: readonly Provider[]) {
   const sources = billingSources(providers).map((source) => `your ${source}`);
-  return `Approximate. Reconcile with ${sources.join(" and ")}.`;
+  return `Approximate. Reconcile with ${joinNames(sources)}.`;
 }

@@ -1,10 +1,10 @@
 # Claude Cost
 
-Approximate local cost tracking for [Claude Code](https://code.claude.com/docs) when billed through **Google Vertex AI** or the **Claude API**. It parses your local session transcripts and estimates spend — no proxy, no network calls.
+Approximate local cost tracking for [Claude Code](https://code.claude.com/docs) when billed through **Google Vertex AI**, **Amazon Bedrock** or the **Claude API**. It parses your local session transcripts and estimates spend — no proxy, no network calls.
 
 By default it merges transcripts from `~/.config/claude/projects` and `~/.claude/projects` (modern path first). If `CLAUDE_CONFIG_DIR` is set, it reads only `$CLAUDE_CONFIG_DIR/projects`, the same folder Claude Code uses. Pass `--dir` to scan a single custom location. If `profiles.config.json` is present, each configured profile is reported separately.
 
-> ⚠️ **Approximate.** Prices vary by region and negotiated rates. Always reconcile against your GCP Billing export (Vertex AI) or your Claude Console usage page (Claude API) for authoritative numbers.
+> ⚠️ **Approximate.** Prices vary by region and negotiated rates. Always reconcile against your GCP Billing export (Vertex AI), AWS Cost Explorer (Amazon Bedrock) or Claude Console usage page (Claude API) for authoritative numbers.
 
 ## Install
 
@@ -51,6 +51,7 @@ claude-cost --monthly               # since start of current month
 claude-cost --monthly --compare previous  # that against the same stretch of last month
 claude-cost --pricing ./my-prices.json
 claude-cost --provider anthropic   # price at the Claude API's rates
+claude-cost --provider bedrock --region jp  # price at Amazon Bedrock's Japan geography
 claude-cost --region us             # price at the US multi-region endpoint
 claude-cost --since 2025-01-01      # since local midnight on a date
 claude-cost --since 2025-01-15T10:00  # since a local date and time
@@ -110,8 +111,8 @@ The `spent` tile is followed by a "vs previous" tile for the 7, 30 and 90 day ra
 | `--out`           | Where `--dashboard` writes. Default: `dashboard.html` in `data/`. |
 | `--dir`           | Override transcript directory. Ignores `profiles.config.json`.    |
 | `--pricing`       | Path to a custom pricing JSON. Overrides per-profile pricing.     |
-| `--provider`      | `vertex` (default) or `anthropic`. Overrides every other setting. |
-| `--region`        | Vertex AI endpoint you call. Overrides every other setting.       |
+| `--provider`      | `vertex` (default), `anthropic` or `bedrock`. Overrides settings. |
+| `--region`        | Endpoint you call. Overrides every other setting.                 |
 | `--compare`       | `previous`: set the period against the one before it. See below.  |
 | `--budget`        | Warn when this month's spend passes this many USD. See below.     |
 | `--forecast`      | Project this month's spend to the end of the month. See below.    |
@@ -153,7 +154,7 @@ A project name that starts with `=`, `+`, `-`, `@`, a tab or a carriage return g
 
 ## Provider
 
-`provider` says who bills your usage. `vertex` is Google Vertex AI and is the default. `anthropic` is the Claude API, billed by Anthropic. Both use the rates in `pricing.config.json`, because the global Vertex AI endpoint and the Claude API charge the same list price. The provider changes which bill the report tells you to check, and it decides which regions are allowed.
+`provider` says who bills your usage. `vertex` is Google Vertex AI and is the default. `anthropic` is the Claude API, billed by Anthropic. `bedrock` is Amazon Bedrock, billed by AWS. All three use the rates in `pricing.config.json`, because the global endpoints of Vertex AI and Amazon Bedrock and the Claude API charge the same list price. The provider changes which bill the report tells you to check, and it decides which regions are allowed.
 
 To change it, set `provider` in `settings.config.json`:
 
@@ -161,34 +162,43 @@ To change it, set `provider` in `settings.config.json`:
 { "provider": "anthropic" }
 ```
 
-A profile can set its own `provider`, and `--provider` overrides both. That lets one report cover a Vertex AI account and a Claude API account:
+A profile can set its own `provider`, and `--provider` overrides both. That lets one report cover accounts on different providers:
 
 ```json
 {
   "profiles": [
     { "name": "vertex", "dir": "~/.claude" },
-    { "name": "direct", "dir": "~/.claude-direct", "provider": "anthropic" }
+    { "name": "direct", "dir": "~/.claude-direct", "provider": "anthropic" },
+    { "name": "aws", "dir": "~/.claude-aws", "provider": "bedrock", "region": "us" }
   ]
 }
 ```
 
-The Claude API has one global endpoint, so `region` must be `global` or left out for the `anthropic` provider. A `region` in `settings.config.json` applies to the settings' provider only. A profile on another provider starts at `global`. A `--region` flag or a profile `region` that the provider does not have stops the run with a message that names where it came from.
+Each provider has its own regions, see [Region](#region). The Claude API has one global endpoint, so `region` must be `global` or left out for the `anthropic` provider. A `region` in `settings.config.json` applies to the settings' provider only. A profile on another provider starts at `global`. A `--region` flag or a profile `region` that the provider does not have stops the run with a message that names where it came from and lists the regions the provider has.
 
-The report notes name the bill to check: the GCP Billing export for `vertex`, and the Claude Console usage page for `anthropic`. A report that covers both names both. `--json` adds a `provider` key next to `region`, and each profile in a profiles report gets one too.
+The report notes name the bill to check: the GCP Billing export for `vertex`, the Claude Console usage page for `anthropic` and AWS Cost Explorer for `bedrock`. A report that covers several providers names each of them once, in that order. `--json` adds a `provider` key next to `region`, and each profile in a profiles report gets one too.
 
-The Claude API has charges that this tool does not price. Fast mode costs more per token, `inference_geo: "us"` adds 10%, and web search costs $10 per 1,000 searches. Use the Claude Console usage page for those.
+Some charges are not priced. On the Claude API, fast mode costs more per token, `inference_geo: "us"` adds 10%, and web search costs $10 per 1,000 searches. On Amazon Bedrock, batch inference and provisioned throughput have their own prices. Use the Claude Console usage page and AWS Cost Explorer for those.
 
 ## Region
 
-Vertex AI charges by endpoint. The global endpoint gets list price. The `us` and `eu` multi-region endpoints and the single-region endpoints cost 10% more, on every rate including long-context rates. The default is `global`. To change it, copy `settings.config.example.json` to `settings.config.json` and set `region`:
+Vertex AI and Amazon Bedrock charge by endpoint. The global endpoint gets list price. Every other endpoint costs 10% more, on every rate including long-context rates. The default is `global`. To change it, copy `settings.config.example.json` to `settings.config.json` and set `region`:
 
 ```json
 { "region": "us" }
 ```
 
-`settings.config.json` is local and is not committed. A profile can set its own `region`, and `--region` overrides both. The `anthropic` provider takes only `global`, see [Provider](#provider). Accepted values are `global`, `us`, `eu`, `us-east5`, `europe-west1`, `asia-southeast1` and `asia-east1`. These are the same location names Claude Code reads from `CLOUD_ML_REGION`.
+`settings.config.json` is local and is not committed. A profile can set its own `region`, and `--region` overrides both. Each provider accepts these values:
 
-Each endpoint offers a different set of models. `us-east5` has no Claude 5 models, for example. If your transcripts use a model that Vertex does not list at your endpoint, the report still prices it at that endpoint's rates and lists it under "Not offered at the ... endpoint". That warning usually means the region setting is wrong.
+| Provider    | Regions                                                                           |
+| ----------- | --------------------------------------------------------------------------------- |
+| `vertex`    | `global`, `us`, `eu`, `us-east5`, `europe-west1`, `asia-southeast1`, `asia-east1` |
+| `bedrock`   | `global`, `us`, `eu`, `jp`, `au`, `in`                                            |
+| `anthropic` | `global`                                                                          |
+
+The Vertex AI names are the location names Claude Code reads from `CLOUD_ML_REGION`. The Amazon Bedrock names are the prefixes of its geographic inference profile IDs, such as `us.anthropic.claude-opus-4-6-v1`, and they set the geography your requests stay in. Every value except `global` costs 10% more. Pick the prefix of the profile you call. A source region such as `ca-central-1` calls the `us` profile, and one in Sydney calls `au`. A region with no geographic profile, such as `sa-east-1` or `me-central-1`, can only use global inference, so leave `region` at `global`. `in` has a profile for Claude Haiku 4.5 only. The tool does not check which models a geography offers.
+
+Each Vertex AI endpoint offers a different set of models. `us-east5` has no Claude 5 models, for example. If your transcripts use a model that Vertex does not list at your endpoint, the report still prices it at that endpoint's rates and lists it under "Not offered at the ... endpoint". That warning usually means the region setting is wrong. Amazon Bedrock publishes no such list, so a `bedrock` report never prints it.
 
 ## Profiles
 
@@ -213,7 +223,7 @@ To track more than one Claude Code account, copy `profiles.config.example.json` 
 
 ## Pricing
 
-Edit `pricing.config.json` (USD per 1,000,000 tokens at the global endpoint; see [Region](#region) for the others). It lists the Claude models Vertex AI currently prices. Older models such as Claude Sonnet 4, Opus 4.1 and the 3.x family are left out, so their usage is reported as unknown and priced at $0. Fields: `input`, `output`, `cacheWrite` (5-minute cache write), `cacheWrite1h` (1-hour cache write), `cacheRead`.
+Edit `pricing.config.json` (USD per 1,000,000 tokens at the global endpoint; see [Region](#region) for the others). It lists the current Claude models that Vertex AI and Amazon Bedrock both price. Older models such as Claude Sonnet 4, Opus 4.1 and the 3.x family are left out, even though Amazon Bedrock still bills some of them. The limited-access Claude Mythos models are left out too. Usage from any of these models is reported as unknown and priced at $0, and `--strict` exits with status 1 for it. Fields: `input`, `output`, `cacheWrite` (5-minute cache write), `cacheWrite1h` (1-hour cache write), `cacheRead`.
 
 A key matches any model ID that contains it and ends on a version boundary. `claude-sonnet-4-5` matches `claude-sonnet-4-5@20250929` and `claude-sonnet-4-5-20250929`. It does not match `claude-sonnet-4-7`, which shows up under unknown models until you add it. The longest matching key wins, and dots count as hyphens, so `claude-opus-5.5` uses `claude-opus-5-5`.
 
