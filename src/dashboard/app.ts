@@ -285,8 +285,8 @@ const RANGES = [
   { id: "7d", label: "7 days", days: 7 },
   { id: "30d", label: "30 days", days: 30 },
   { id: "90d", label: "90 days", days: 90 },
-  { id: "month", label: "month", days: 0 },
-  { id: "all", label: "all", days: 0 },
+  { id: "month", label: "Month", days: 0 },
+  { id: "all", label: "All", days: 0 },
 ] as { id: RangeId; label: string; days: number }[];
 
 const isRangeId = (v: unknown): v is RangeId => RANGES.some((r) => r.id === v);
@@ -743,7 +743,7 @@ function drawEmpty(host: HTMLElement, height: number) {
   host.removeAttribute("aria-label");
 
   const unpriced = sumOf(matcher(), messagesOf) > 0;
-  const text = unpriced ? "usage in this range is priced at $0." : "no usage in this range.";
+  const text = unpriced ? "Usage in this range is priced at $0." : "No usage in this range.";
 
   fill(host, [h("div", { class: "empty", text, attrs: { style: `height:${height}px` } })]);
 }
@@ -1018,7 +1018,7 @@ const rangeButtons = RANGES.map((r) =>
 fill(rangeTabs, rangeButtons);
 
 const profileButtons = [
-  tabButton("all profiles", () =>
+  tabButton("All profiles", () =>
     change(() => {
       state.profile = -1;
     }),
@@ -1251,7 +1251,7 @@ function renderKpis() {
   const cells = [];
 
   cells.push(
-    kpi("spent", usd(total), n > 0 ? fmtSpan(data.days[view.lo], data.days[view.hi]) : "no days with usage", {
+    kpi("Spent", usd(total), n > 0 ? fmtSpan(data.days[view.lo], data.days[view.hi]) : "No days with usage", {
       big: true,
     }),
   );
@@ -1284,7 +1284,7 @@ function renderKpis() {
   }
 
   const active = perDay.reduce((c, v, d) => c + (d >= view.lo && d <= view.hi && v > 0 ? 1 : 0), 0);
-  cells.push(kpi("per active day", usd(active ? total / active : 0), `${active} of ${Math.max(n, 0)} days active`));
+  cells.push(kpi("Per active day", usd(active ? total / active : 0), `${active} of ${Math.max(n, 0)} days active`));
 
   // Project only when --since preserves the whole month to date; otherwise
   // show the peak day in the selected range.
@@ -1296,14 +1296,14 @@ function renderKpis() {
     const toDate = sumOf((i) => base(i) && dayMonthKey[F.day[i]] === month && data.days[F.day[i]] <= generated.date);
     const { y, m, d } = dayParts(generated.date);
 
-    cells.push(kpi("month-end pace", usd((toDate / d) * daysInMonth(y, m)), `month to date ${usd(toDate)}`));
+    cells.push(kpi("Month-end pace", usd((toDate / d) * daysInMonth(y, m)), `Month to date ${usd(toDate)}`));
   } else {
     let best = -1;
     perDay.forEach((v, d) => {
       if (d >= view.lo && d <= view.hi && v > 0 && (best < 0 || v > perDay[best])) best = d;
     });
 
-    cells.push(kpi("busiest day", usd(best < 0 ? 0 : perDay[best]), best < 0 ? "no spend" : fmtMD(data.days[best])));
+    cells.push(kpi("Busiest day", usd(best < 0 ? 0 : perDay[best]), best < 0 ? "No spend" : fmtMD(data.days[best])));
   }
 
   // Cache writes cost more than plain input, so caching can cost more than it
@@ -1314,8 +1314,8 @@ function renderKpis() {
 
   cells.push(
     saved > -0.005
-      ? kpi("caching saved", usd(Math.max(saved, 0)), `${share}% off the uncached price`)
-      : kpi("caching cost", usd(-saved), `${share}% over the uncached price`),
+      ? kpi("Caching saved", usd(Math.max(saved, 0)), `${share}% off the uncached price`)
+      : kpi("Caching cost", usd(-saved), `${share}% over the uncached price`),
   );
 
   fill(byId("kpis"), cells);
@@ -1383,7 +1383,7 @@ function renderDaily() {
     if (c.total > cols[best].total) best = i;
   });
 
-  byId("cap-daily").textContent = `most expensive day ${fmtMD(data.days[lo + best])}, ${usd(cols[best].total)}`;
+  byId("cap-daily").textContent = `Most expensive day ${fmtMD(data.days[lo + best])}, ${usd(cols[best].total)}`;
 
   const used = modelSegs.filter((_, m) => cols.some((c) => c.values[m] > 0));
   renderLegend(byId("legend-daily"), used);
@@ -1441,7 +1441,7 @@ function renderMonthly() {
     return { values, total: arraySum(values) };
   });
   const spent = arraySum(cols.map((c) => c.total));
-  byId("cap-monthly").textContent = capturedFrom ? `since ${fmtMDY(capturedFrom.date)}` : "all history";
+  byId("cap-monthly").textContent = capturedFrom ? `Since ${fmtMDY(capturedFrom.date)}` : "All history";
 
   if (!(spent > 0)) {
     drawEmpty(host, 200);
@@ -1510,7 +1510,7 @@ function renderRanking(
   if (more && items.length > more.limit) {
     const btn = h("button", {
       class: "more-btn",
-      text: more.expanded ? "show less" : `show all ${items.length}`,
+      text: more.expanded ? "Show less" : `Show all ${items.length}`,
       attrs: { type: "button" },
     });
 
@@ -1518,7 +1518,7 @@ function renderRanking(
     rows.push(h("li", {}, [btn]));
   }
 
-  if (!rows.length) rows.push(h("li", { class: "rank-empty", text: "nothing to rank in this range." }));
+  if (!rows.length) rows.push(h("li", { class: "rank-empty", text: "Nothing to rank in this range." }));
   fill(host, rows);
 }
 
@@ -1581,7 +1581,7 @@ function renderRankings() {
     ? ""
     : topN === 1
       ? `${projects[0].label} is ${topShare}% of spend`
-      : `top ${topN} projects are ${topShare}%`;
+      : `Top ${topN} projects are ${topShare}%`;
 }
 
 // =============================================================================
@@ -1713,7 +1713,7 @@ function renderHeat() {
     if (v > grid[peak]) peak = k;
   });
 
-  byId("cap-when").textContent = `busiest slot ${WEEKDAYS_PLURAL[Math.floor(peak / 24)]} around ${pad(peak % 24)}:00`;
+  byId("cap-when").textContent = `Busiest slot ${WEEKDAYS_PLURAL[Math.floor(peak / 24)]} around ${pad(peak % 24)}:00`;
 
   mount(hourHost, () => {
     const s = calendarCell(calHost.clientWidth, weeks);
@@ -1767,9 +1767,9 @@ function buildHeatLegend() {
   };
 
   fill(byId("heat-legend"), [
-    h("span", { text: "less" }),
+    h("span", { text: "Less" }),
     ...[0, 1, 2, 3, 4, 5].map(swatch),
-    h("span", { text: "more" }),
+    h("span", { text: "More" }),
   ]);
 }
 
@@ -1778,10 +1778,10 @@ function buildHeatLegend() {
 // =============================================================================
 
 const TOKEN_KINDS = [
-  { name: "input", color: "var(--tok-input)" },
-  { name: "output", color: "var(--tok-output)" },
-  { name: "cache write", color: "var(--tok-write)" },
-  { name: "cache read", color: "var(--tok-read)" },
+  { name: "Input", color: "var(--tok-input)" },
+  { name: "Output", color: "var(--tok-output)" },
+  { name: "Cache write", color: "var(--tok-write)" },
+  { name: "Cache read", color: "var(--tok-read)" },
 ];
 
 // One 100% stacked bar with a legend underneath.
@@ -1829,7 +1829,7 @@ function renderTokens() {
     fill(host, [
       h("div", {
         class: "empty",
-        text: "no usage in this range.",
+        text: "No usage in this range.",
         attrs: { style: "height:120px" },
       }),
     ]);
@@ -1846,8 +1846,8 @@ function renderTokens() {
   if (uncached > spent) sentence += ` Without caching this range would have cost ${usd(uncached)}.`;
 
   fill(host, [
-    splitBlock("tokens", tokens, compact),
-    splitBlock("cost", costs, usd),
+    splitBlock("Tokens", tokens, compact),
+    splitBlock("Cost", costs, usd),
     h("p", { class: "sentence", text: sentence }),
   ]);
 }
@@ -1882,12 +1882,12 @@ function renderAgents() {
     return { values, total: values[0] + values[1] };
   });
   const segs = [
-    { label: "main agent", color: "var(--fg-3)" },
-    { label: "subagents", color: "var(--accent)" },
+    { label: "Main agent", color: "var(--fg-3)" },
+    { label: "Subagents", color: "var(--accent)" },
   ];
   const subTotal = arraySum(cols.map((c) => c.values[1]));
 
-  byId("cap-agents").textContent = `subagents are ${Math.round((subTotal / total) * 100)}% of spend`;
+  byId("cap-agents").textContent = `Subagents are ${Math.round((subTotal / total) * 100)}% of spend`;
   renderLegend(byId("legend-agents"), segs);
 
   mount(host, () =>
@@ -1939,10 +1939,10 @@ function renderFooter() {
     .map((provider) => `the ${BILLING_SOURCES[provider]}`);
 
   const when = `${fmtMDY(generated.date)}, ${generated.time}`;
-  const meta = [`generated ${when}`, data.timezone];
+  const meta = [`Generated ${when}`, data.timezone];
 
-  if (providers.length) meta.push(`provider ${providers.join(", ")}`);
-  if (regions.length) meta.push(`region ${regions.join(", ")}`);
+  if (providers.length) meta.push(`Provider ${providers.join(", ")}`);
+  if (regions.length) meta.push(`Region ${regions.join(", ")}`);
   if (files.length) meta.push(files.join(", "));
 
   const w = data.warnings;

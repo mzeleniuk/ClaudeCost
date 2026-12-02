@@ -147,11 +147,11 @@ for (const [range, n] of [
     assert.equal(app.evaluate("data.days[view.lo]"), data.days[n]);
     assert.equal(app.evaluate("data.days[view.hi]"), "2026-03-13");
     assert.equal(app.evaluate("view.hi - view.lo + 1"), n);
-    assert.equal(rows.find((row) => row.label === "spent")!.value, "$2.00");
+    assert.equal(rows.find((row) => row.label === "Spent")!.value, "$2.00");
     assert.equal(rows.find((row) => row.label === `vs previous ${range}`)!.sub, "$1.00");
 
     app.evaluate("state.range = 'all'");
-    assert.equal(app.renderKpis().find((row) => row.label === "spent")!.value, "$4.00");
+    assert.equal(app.renderKpis().find((row) => row.label === "Spent")!.value, "$4.00");
   });
 }
 
@@ -164,7 +164,7 @@ test("dashboard recent ranges are empty when all usage is dated tomorrow", () =>
 
   for (const range of ["7d", "30d", "90d", "month"] as const) {
     app.evaluate(`state.range = '${range}'`);
-    assert.equal(app.renderKpis().find((row) => row.label === "spent")!.value, "$0.00");
+    assert.equal(app.renderKpis().find((row) => row.label === "Spent")!.value, "$0.00");
     assert.equal(app.evaluate("view.hi < view.lo"), true);
   }
 });
@@ -186,8 +186,8 @@ test("dashboard month to date and its pace leave out tomorrow's usage", () => {
 
   assert.equal(app.evaluate("data.days[view.lo]"), "2026-03-01");
   assert.equal(app.evaluate("data.days[view.hi]"), "2026-03-13");
-  assert.equal(rows.find((row) => row.label === "spent")!.value, "$2.00");
-  assert.equal(rows.find((row) => row.label === "month-end pace")!.sub, "month to date $2.00");
+  assert.equal(rows.find((row) => row.label === "Spent")!.value, "$2.00");
+  assert.equal(rows.find((row) => row.label === "Month-end pace")!.sub, "Month to date $2.00");
 });
 
 test("dashboard chart ticks and labels stay distinct for small spending amounts", () => {
@@ -243,11 +243,11 @@ test("dashboard orders dotted model versions newest first and remaps facts", () 
 
 test("dashboard replaces month-end pace with the busiest day after a mid-month capture cutoff", () => {
   const rows = loadApp(dashboard(new Date(2026, 2, 10))).renderKpis();
-  assert.ok(!rows.some((row) => row.label === "month-end pace"));
+  assert.ok(!rows.some((row) => row.label === "Month-end pace"));
   assert.deepEqual(
-    rows.find((row) => row.label === "busiest day"),
+    rows.find((row) => row.label === "Busiest day"),
     {
-      label: "busiest day",
+      label: "Busiest day",
       value: "$1.00",
       sub: "Mar 13",
     },
@@ -258,11 +258,11 @@ test("dashboard retains month-end pace when the complete month is captured", () 
   for (const since of [null, new Date(2026, 1, 20), new Date(2026, 2, 1)] as const) {
     const rows = loadApp(dashboard(since)).renderKpis();
     assert.deepEqual(
-      rows.find((row) => row.label === "month-end pace"),
+      rows.find((row) => row.label === "Month-end pace"),
       {
-        label: "month-end pace",
+        label: "Month-end pace",
         value: "$2.38",
-        sub: "month to date $1.00",
+        sub: "Month to date $1.00",
       },
     );
   }
@@ -279,9 +279,9 @@ test("dashboard shows what caching saved against the uncached price", () => {
     }),
   ).renderKpis();
   assert.deepEqual(
-    rows.find((row) => row.label.startsWith("caching")),
+    rows.find((row) => row.label.startsWith("Caching")),
     {
-      label: "caching saved",
+      label: "Caching saved",
       value: "$9.00",
       sub: "90% off the uncached price",
     },
@@ -299,9 +299,9 @@ test("dashboard shows what caching cost when cache writes outweigh reads", () =>
     }),
   ).renderKpis();
   assert.deepEqual(
-    rows.find((row) => row.label.startsWith("caching")),
+    rows.find((row) => row.label.startsWith("Caching")),
     {
-      label: "caching cost",
+      label: "Caching cost",
       value: "$0.25",
       sub: "25% over the uncached price",
     },
@@ -311,9 +311,9 @@ test("dashboard shows what caching cost when cache writes outweigh reads", () =>
 test("dashboard shows nothing saved when there is no caching", () => {
   const rows = loadApp(dashboard()).renderKpis();
   assert.deepEqual(
-    rows.find((row) => row.label.startsWith("caching")),
+    rows.find((row) => row.label.startsWith("Caching")),
     {
-      label: "caching saved",
+      label: "Caching saved",
       value: "$0.00",
       sub: "0% off the uncached price",
     },
@@ -336,7 +336,7 @@ test("the sample fixture matches the collected data shape and renders its KPIs",
     style: "currency",
     currency: "USD",
   });
-  assert.equal(rows.find((row) => row.label === "spent")!.value, usd.format(total));
+  assert.equal(rows.find((row) => row.label === "Spent")!.value, usd.format(total));
   for (const row of rows) assert.doesNotMatch(`${row.value} ${row.sub}`, /NaN|undefined/, row.label);
 });
 
@@ -354,7 +354,7 @@ test("dashboard checks the capture cutoff in the data timezone, including sub-mi
     data.since = since;
     const rows = loadApp(data).renderKpis();
     assert.equal(
-      rows.some((row) => row.label === "month-end pace"),
+      rows.some((row) => row.label === "Month-end pace"),
       hasPace,
       since,
     );
@@ -403,7 +403,7 @@ for (const { range, days, midnightOffset } of [
         comparable,
         String(since),
       );
-      assert.equal(rows.find((row) => row.label === "spent")!.value, "$10.00");
+      assert.equal(rows.find((row) => row.label === "Spent")!.value, "$10.00");
       if (comparable) assert.equal(rows.find((row) => row.label === label)!.sub, "$1.00");
     }
   });
@@ -433,7 +433,7 @@ test("dashboard opens on 30 days when there is recent usage, and shows the chang
 
   const rows = app.renderKpis();
 
-  assert.equal(rows.find((row) => row.label === "spent")!.value, "$2.00");
+  assert.equal(rows.find((row) => row.label === "Spent")!.value, "$2.00");
   assert.equal(rows.find((row) => row.label === "vs previous 30d")!.sub, "$1.00");
 });
 
@@ -443,7 +443,7 @@ test("dashboard opens on all history when the last 30 days have no usage", () =>
   app.evaluate("readHash()");
   assert.equal(app.evaluate("defaultRange"), "all");
   assert.equal(app.evaluate("state.range"), "all");
-  assert.equal(app.renderKpis().find((row) => row.label === "spent")!.value, "$2.00");
+  assert.equal(app.renderKpis().find((row) => row.label === "Spent")!.value, "$2.00");
 });
 
 test("dashboard reads the range from the link and falls back to the default", () => {
@@ -554,7 +554,7 @@ test("the footer names each provider's bill once, in the fixed order, whatever o
     const [meta, note] = render(order);
 
     assert.ok(note.includes(`Check ${bills} for real numbers.`), `${order.join()}: ${note}`);
-    assert.match(meta, /provider [a-z, ]+ · region global/, order.join());
+    assert.match(meta, /Provider [a-z, ]+ · Region global/, order.join());
   }
 
   assert.match(render(["bedrock"])[1], /Check the AWS Cost Explorer for real numbers\./);
