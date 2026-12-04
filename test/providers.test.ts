@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import vm from "node:vm";
 
 import { resolveSource } from "../src/cli.ts";
 import { loadProfiles } from "../src/profiles.ts";
@@ -19,7 +18,7 @@ import {
 import { loadPricing, priceForModel } from "../src/pricing.ts";
 import { validateRegion } from "../src/regions.ts";
 import { loadSettings } from "../src/settings.ts";
-import { readApp } from "../src/dashboard/render.ts";
+import { BILLING_SOURCES, joinNames as pageJoinNames } from "../src/dashboard/page/model/footer.ts";
 import type { SourceFlags } from "../src/cli.ts";
 import type { Profile } from "../src/types.ts";
 
@@ -78,25 +77,14 @@ test("the note under a report names the bill of each provider, in a fixed order"
 });
 
 test("the dashboard footer names the same bills as the report note, for every provider", () => {
-  const app = readApp(path.join(import.meta.dirname, "../src/dashboard"));
-
   for (const provider of PROVIDERS) {
     const [source] = billingSources([provider]);
-
-    assert.ok(app.includes(`${provider}: "${source}"`), `app.ts names ${source} for ${provider}`);
+    assert.equal(BILLING_SOURCES[provider], source, `the page names ${source} for ${provider}`);
   }
 
-  // The page joins names with its own copy of joinNames. Run it and compare, so formatting does not matter.
-  const at = app.indexOf("function joinNames");
-  assert.notEqual(at, -1, "app.ts has a joinNames function");
-
-  const context = vm.createContext({});
-  vm.runInContext(app.slice(at, app.indexOf("\n}\n", at) + 3), context);
-
-  const pageJoin = (names: string[]): string => vm.runInContext(`joinNames(${JSON.stringify(names)})`, context);
-
+  // The page joins names with its own copy of joinNames, so compare the output.
   for (const names of [[], ["a"], ["a", "b"], ["a", "b", "c"]]) {
-    assert.equal(pageJoin(names), joinNames(names), JSON.stringify(names));
+    assert.equal(pageJoinNames(names), joinNames(names), JSON.stringify(names));
   }
 });
 

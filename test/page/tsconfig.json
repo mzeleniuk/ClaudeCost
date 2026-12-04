@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    // happy-dom's declarations use a node:stream/web type that @types/node 24 does not have.
+    "skipLibCheck": true
+  },
+  "include": ["*.ts"],
+  "exclude": []
+}

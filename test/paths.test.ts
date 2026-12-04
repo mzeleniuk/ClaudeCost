@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { stripTypes } from "../src/dashboard/render.ts";
+import { stripTypes } from "./source.ts";
 
 const moduleSource = stripTypes(fs.readFileSync(new URL("../src/paths.ts", import.meta.url), "utf8"));
 

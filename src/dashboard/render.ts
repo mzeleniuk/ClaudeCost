@@ -1,23 +1,19 @@
 import fs from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import type { DashboardData } from "../types.ts";
 
 // The folder this module runs from: src/dashboard for source runs, and
-// dist/src/dashboard for compiled runs, where scripts/build.ts copies the assets.
+// dist/src/dashboard for compiled runs, where npm run build writes page.html.
 const DIR = import.meta.dirname;
 
-// Markers in template.html. Each must appear exactly once.
-const MARKERS = ["/*__STYLES__*/", "/*__APP__*/", "__DATA__"];
+// Marker in the page that the data replaces. It must appear exactly once.
+const DATA = "__DATA__";
 
-// Icon markers in template.html, each replaced by a data: URL of a PNG in
-// the icons folder. They are optional, so a template may leave them out.
-const ICONS = {
-  __ICON_16__: "favicon-16x16.png",
-  __ICON_32__: "favicon-32x32.png",
-  __ICON_180__: "apple-touch-icon.png",
-};
+interface PageBuilder {
+  buildPage: () => Promise<string>;
+}
 
 /**
  * JSON that is safe inside a <script> element. Escaping `<` keeps the data
@@ -31,96 +27,49 @@ export function scriptSafeJson(value: unknown) {
     .replaceAll("\u2029", "\\u2029");
 }
 
-/**
- * The stylesheets in the styles folder. Later rules win over earlier ones
- * at equal specificity, so responsive.css must stay last.
- */
-export const STYLES = [
-  "tokens",
-  "base",
-  "header",
-  "layout",
-  "sidebar",
-  "kpis",
-  "charts",
-  "tooltip",
-  "rankings",
-  "heat-maps",
-  "tokens-vs-dollars",
-  "footer",
-  "responsive",
-];
+// A dev dependency that is not installed. A missing file of our own reads
+// "Cannot find module" instead, and keeps its own message.
+function missingPackage(error: unknown) {
+  return (
+    (error as NodeJS.ErrnoException).code === "ERR_MODULE_NOT_FOUND" &&
+    (error as Error).message.startsWith("Cannot find package")
+  );
+}
 
 /**
- * TypeScript source with its types removed. stripTypeScriptTypes warns that it
- * is experimental. Source runs of the CLI do not otherwise print a warning, so
- * drop only that one.
+ * The page with styles, script and favicons inlined. Compiled runs read the
+ * page.html that npm run build wrote. Source runs build it with Vite instead
+ * of reading a possibly stale build. The import goes through a URL so tsc
+ * neither follows nor emits buildPage.ts, which needs the dev dependencies.
  */
-export function stripTypes(source: string) {
-  // oxlint-disable-next-line typescript/unbound-method -- called on process below and restored as is
-  const emitWarning = process.emitWarning;
+async function readPage(dir: string) {
+  const built = path.join(dir, "page.html");
+  if (fs.existsSync(built)) return fs.readFileSync(built, "utf8");
 
-  process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
-    if (String(warning).includes("stripTypeScriptTypes")) return;
-    (emitWarning as (...args: unknown[]) => void).call(process, warning, ...rest);
-  }) as typeof process.emitWarning;
+  // A compiled folder has no buildPage.ts, so page.html is missing from the build.
+  const builder = path.join(dir, "buildPage.ts");
+  if (!fs.existsSync(builder)) throw new Error(`${built} is missing. Run npm run build.`);
 
   try {
-    return stripTypeScriptTypes(source);
-  } finally {
-    process.emitWarning = emitWarning;
+    const { buildPage } = (await import(pathToFileURL(builder).href)) as PageBuilder;
+    return await buildPage();
+  } catch (error) {
+    if (!missingPackage(error)) throw error;
+    throw new Error("the dashboard is built from source with Vite. Run npm ci first.", { cause: error });
   }
 }
 
 /**
- * The dashboard script. Compiled runs read the app.js that tsc emitted. Source
- * runs have only app.ts, so its types are stripped here instead of reading a
- * possibly stale build.
+ * The dashboard page with the data inlined, so the file works offline and
+ * from file://. The data goes in through a function, so `$` patterns in it
+ * are never read as replacement patterns.
  */
-export function readApp(dir: string) {
-  const compiled = path.join(dir, "app.js");
-  if (fs.existsSync(compiled)) return fs.readFileSync(compiled, "utf8");
+export async function renderDashboard(data: DashboardData, { dir = DIR }: { dir?: string } = {}) {
+  const page = await readPage(dir);
 
-  return stripTypes(fs.readFileSync(path.join(dir, "app.ts"), "utf8"));
-}
-
-function readStyles(dir: string) {
-  return STYLES.map((name) => fs.readFileSync(path.join(dir, "styles", `${name}.css`), "utf8")).join("\n\n");
-}
-
-/**
- * The dashboard page with styles, script, data and favicons inlined, so the
- * file works offline and from file://. All markers are replaced in one pass over
- * the template, so inserted text is never searched for markers.
- */
-export function renderDashboard(data: DashboardData, { dir = DIR }: { dir?: string } = {}) {
-  const read = (name: string) => fs.readFileSync(path.join(dir, name), "utf8");
-  const template = read("template.html");
-  const icons = Object.keys(ICONS).filter((m) => template.includes(m));
-  const markers = [...MARKERS, ...icons];
-
-  for (const marker of markers) {
-    if (template.split(marker).length !== 2) {
-      throw new Error(`dashboard template must contain ${marker} exactly once.`);
-    }
+  if (page.split(DATA).length !== 2) {
+    throw new Error(`dashboard page must contain ${DATA} exactly once.`);
   }
 
-  const app = readApp(dir);
-
-  const values: Record<string, string> = {
-    "/*__STYLES__*/": readStyles(dir),
-    "/*__APP__*/": app.replaceAll("</script", "<\\/script"),
-    __DATA__: scriptSafeJson(data),
-  };
-
-  for (const marker of icons) {
-    const png = fs.readFileSync(
-      path.join(dir, "icons", ICONS[marker as "__ICON_16__" | "__ICON_32__" | "__ICON_180__"]),
-    );
-
-    values[marker] = `data:image/png;base64,${png.toString("base64")}`;
-  }
-
-  const pattern = new RegExp(markers.map((m) => m.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|"), "g");
-  return template.replace(pattern, (marker) => values[marker]);
+  return page.replace(DATA, () => scriptSafeJson(data));
 }

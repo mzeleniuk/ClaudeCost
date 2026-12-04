@@ -1,6 +1,6 @@
 {
   "name": "claude-cost",
-  "version": "0.13.3",
+  "version": "0.14.0",
   "private": true,
   "description": "Approximate local cost tracking for Claude Code by parsing session transcripts.",
   "type": "module",
@@ -21,7 +21,8 @@
     "settings.config.example.json"
   ],
   "scripts": {
-    "build": "node scripts/clean.ts && tsc -p tsconfig.build.json && tsc -p src/dashboard/tsconfig.build.json && node scripts/build.ts",
+    "build": "node scripts/clean.ts && tsc -p tsconfig.build.json && vite build -c src/dashboard/vite.config.ts --configLoader native && node scripts/build.ts",
+    "dashboard:dev": "vite -c src/dashboard/vite.config.ts --configLoader native",
     "dashboard": "node bin/claude-cost.ts --dashboard",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
@@ -32,9 +33,9 @@
     "prepare": "npm run build",
     "smoke": "npm run build && node scripts/smoke.ts",
     "start": "node bin/claude-cost.ts",
-    "test": "node --test \"test/*.test.ts\"",
-    "test:coverage": "node --test --experimental-test-coverage \"test/*.test.ts\"",
-    "typecheck": "tsc -p tsconfig.json && tsc -p src/dashboard/tsconfig.json"
+    "test:coverage": "node --test --experimental-test-coverage \"test/*.test.ts\" \"test/page/*.test.ts\"",
+    "test": "node --test \"test/*.test.ts\" \"test/page/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/dashboard/page/tsconfig.json && tsc -p test/page/tsconfig.json"
   },
   "keywords": [
     "bedrock",
@@ -52,9 +53,12 @@
   },
   "devDependencies": {
     "@types/node": "24.19.2",
+    "happy-dom": "21.0.4",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2008",
     "prettier": "3.10.1",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vite-plugin-singlefile": "2.3.4"
   }
 }

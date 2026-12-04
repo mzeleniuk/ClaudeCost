@@ -55,9 +55,12 @@ const TRANSCRIPT = [
 function setupProject() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-surcharges-"));
 
-  for (const name of ["bin", "src", "package.json", "pricing.config.json"]) {
+  for (const name of ["bin", "src", "package.json", "pricing.config.json", "tsconfig.json"]) {
     fs.cpSync(path.join(ROOT, name), path.join(root, name), { recursive: true });
   }
+
+  // Source runs build the dashboard page with Vite, a dev dependency.
+  fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(root, "node_modules"), "junction");
 
   const projects = path.join(root, "config", "projects");
 

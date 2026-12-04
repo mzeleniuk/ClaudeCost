@@ -9,7 +9,7 @@ import { collectDashboard, locateTranscript } from "../src/dashboard/collect.ts"
 import type { DashboardSource } from "../src/dashboard/collect.ts";
 import { summarizeDashboard, summarizeTokens } from "../src/dashboard/output.ts";
 import { createProjectDecoder } from "../src/dashboard/projects.ts";
-import { renderDashboard, scriptSafeJson, STYLES } from "../src/dashboard/render.ts";
+import { renderDashboard, scriptSafeJson } from "../src/dashboard/render.ts";
 import { PROJECT_ROOT } from "../src/paths.ts";
 import type { DashboardData, Usage, UsageEvent, PricingTable } from "../src/types.ts";
 
@@ -548,117 +548,106 @@ test("scriptSafeJson escapes closing tags and line separators", () => {
   });
 });
 
-// A folder with a tiny template that has each marker once.
-function templateDir({ template, css = "body{}", app = "run();" }: { template: string; css?: string; app?: string }) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-tpl-"));
-
-  fs.writeFileSync(path.join(dir, "template.html"), template);
-  fs.mkdirSync(path.join(dir, "styles"));
-
-  for (const [i, name] of STYLES.entries()) {
-    fs.writeFileSync(path.join(dir, "styles", `${name}.css`), i ? "" : css);
-  }
-  fs.writeFileSync(path.join(dir, "app.js"), app);
+// A folder with a small page.html, like the one npm run build writes.
+function pageDir(page: string) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-page-"));
+  fs.writeFileSync(path.join(dir, "page.html"), page);
 
   return dir;
 }
 
-const TEMPLATE =
-  "<style>/*__STYLES__*/</style><script>/*__APP__*/</script>" + "<script>const data = __DATA__;</script>";
+const PAGE = "<style>body{}</style><script>run();</script><script>const data = __DATA__;</script>";
 
-test("renderDashboard inlines styles, script and data", () => {
-  const dir = templateDir({ template: TEMPLATE });
+test("renderDashboard inlines the data into page.html", async () => {
+  const dir = pageDir(PAGE);
   const data = collectDashboard([source(events)], { now: NOW, decodeProject });
-  const html = renderDashboard(data, { dir });
+  const html = await renderDashboard(data, { dir });
 
-  assert.ok(html.includes("<style>body{}"));
-  assert.ok(html.includes("<script>run();</script>"));
+  assert.ok(html.includes("<style>body{}</style><script>run();</script>"));
   assert.ok(html.includes(`const data = ${scriptSafeJson(data)};`));
   assert.ok(html.includes('"version":1'));
 });
 
-test("renderDashboard strips the types from app.ts when run from source", () => {
-  const dir = path.join(PROJECT_ROOT, "src/dashboard");
-  assert.ok(fs.existsSync(path.join(dir, "app.ts")));
-  assert.ok(!fs.existsSync(path.join(dir, "app.js")), "a source folder has no compiled app.js");
+test("renderDashboard keeps $ patterns and closing tags in the data literal", async () => {
+  const dir = pageDir(PAGE);
+  const data = { ...collectDashboard([]), note: "cost $& and $1 </script>" };
+  const html = await renderDashboard(data, { dir });
 
-  // oxlint-disable-next-line typescript/unbound-method -- only restored, never called
-  const emitWarning = process.emitWarning;
-  const warnings: unknown[] = [];
-  process.emitWarning = ((warning: unknown) => void warnings.push(warning)) as typeof process.emitWarning;
-  let html;
+  assert.ok(html.includes('"cost $& and $1 \\u003c/script>"'));
+  assert.equal(html.split("</script>").length, 3);
+});
 
-  try {
-    html = renderDashboard(collectDashboard([]), { dir });
-  } finally {
-    process.emitWarning = emitWarning;
+test("renderDashboard throws when page.html has no __DATA__ or has two", async () => {
+  const missing = pageDir("<style>body{}</style><script>run();</script>");
+
+  await assert.rejects(renderDashboard(collectDashboard([]), { dir: missing }), /must contain __DATA__ exactly once/);
+
+  const twice = pageDir(`${PAGE}__DATA__`);
+  await assert.rejects(renderDashboard(collectDashboard([]), { dir: twice }), /must contain __DATA__ exactly once/);
+});
+
+// A folder with only a buildPage.ts, like a source folder with no built page.
+function builderDir(builder: string) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-builder-"));
+  fs.writeFileSync(path.join(dir, "buildPage.ts"), builder);
+
+  return dir;
+}
+
+test("renderDashboard asks for a build when a compiled folder has no page.html", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-page-"));
+  await assert.rejects(renderDashboard(collectDashboard([]), { dir }), /page\.html is missing\. Run npm run build\./);
+});
+
+test("renderDashboard asks for npm ci when a package the build needs is missing", async () => {
+  // A package missing at import time, like vite, and one missing while building, like the singlefile plugin.
+  for (const builder of [
+    'import "claude-cost-missing-package";\nexport async function buildPage() { return ""; }\n',
+    'export async function buildPage() { await import("claude-cost-missing-package"); return ""; }\n',
+  ]) {
+    await assert.rejects(renderDashboard(collectDashboard([]), { dir: builderDir(builder) }), (error: Error) => {
+      assert.equal(error.message, "the dashboard is built from source with Vite. Run npm ci first.");
+      assert.match(String((error.cause as Error).message), /Cannot find package 'claude-cost-missing-package'/);
+      return true;
+    });
   }
+});
 
-  assert.deepEqual(warnings, [], "the experimental warning is dropped");
-  // oxlint-disable-next-line typescript/unbound-method -- compares the references
-  assert.equal(process.emitWarning, emitWarning);
+test("renderDashboard keeps the error when a file of the build is missing", async () => {
+  const dir = builderDir('import "./missing.ts";\nexport async function buildPage() { return ""; }\n');
+  await assert.rejects(renderDashboard(collectDashboard([]), { dir }), /Cannot find module '.*missing\.ts'/);
+});
 
-  const match = html.match(/<script type="module">([\s\S]*?)<\/script>/);
+test("the stylesheets load in their order, with responsive.css last", () => {
+  const css = fs.readFileSync(path.join(PROJECT_ROOT, "src/dashboard/page/styles.css"), "utf8");
+  const imports = [...css.matchAll(/^@import "\.\/styles\/(.+)\.css";$/gm)].map((match) => match[1]);
+  const files = fs.readdirSync(path.join(PROJECT_ROOT, "src/dashboard/page/styles")).map((file) => file.slice(0, -4));
+
+  // Later rules win over earlier ones at equal specificity, so responsive.css must stay last.
+  assert.equal(imports.at(-1), "responsive");
+  assert.deepEqual([...imports].sort(), files.sort(), "every stylesheet is imported once");
+});
+
+test("renderDashboard builds the page with Vite when run from source", async () => {
+  const dir = path.join(PROJECT_ROOT, "src/dashboard");
+  assert.ok(fs.existsSync(path.join(dir, "page/index.html")));
+  assert.ok(!fs.existsSync(path.join(dir, "page.html")), "a source folder has no built page.html");
+
+  const html = await renderDashboard(collectDashboard([source(events)], { now: NOW, decodeProject }), { dir });
+
+  assert.ok(!html.includes("__ICON_"));
+  assert.equal(html.match(/<link rel="icon" [^>]*href="data:image\/png;base64,/g)?.length, 2);
+  assert.match(html, /<link rel="apple-touch-icon" sizes="180x180" href="data:image\/png;base64,/);
+
+  const match = html.match(/<script type="module"[^>]*>([\s\S]*?)<\/script>/);
   assert.ok(match, "the page must include its dashboard module");
   assert.doesNotMatch(match[1], /^import type /m);
-  assert.doesNotMatch(match[1], /\bfunction byId\(id: string\)/);
 
   const result = spawnSync(process.execPath, ["--check", "--input-type=module"], {
     input: match[1],
     encoding: "utf8",
   });
   assert.equal(result.status, 0, result.stderr);
-});
-
-test("renderDashboard joins the stylesheets in the listed order", () => {
-  const dir = templateDir({ template: TEMPLATE });
-
-  for (const [i, name] of STYLES.entries()) {
-    fs.writeFileSync(path.join(dir, "styles", `${name}.css`), `s${i}{}`);
-  }
-
-  fs.writeFileSync(path.join(dir, "styles", "unlisted.css"), "x{}");
-
-  const html = renderDashboard(collectDashboard([]), { dir });
-  const expected = STYLES.map((_, i) => `s${i}{}`).join("\n\n");
-
-  assert.ok(html.includes(`<style>${expected}</style>`));
-  assert.equal(STYLES.at(-1), "responsive");
-});
-
-test("renderDashboard keeps $ patterns and marker text in the inlined parts", () => {
-  const dir = templateDir({
-    template: TEMPLATE,
-    css: "a::after{content:'$&'}",
-    app: "const s = '$` $\\' __DATA__ </script>';",
-  });
-  const data = { ...collectDashboard([]), note: "cost $& and $1 </script>" };
-  const html = renderDashboard(data, { dir });
-
-  assert.ok(html.includes("content:'$&'"));
-  assert.ok(html.includes('"cost $& and $1 \\u003c/script>"'));
-  assert.ok(html.includes("const s = '$` $\\' __DATA__ <\\/script>';"));
-  assert.equal(html.split("</script>").length, 3);
-});
-
-test("renderDashboard inlines the favicons from the real template", () => {
-  const data = collectDashboard([source(events)], { now: NOW, decodeProject });
-  const html = renderDashboard(data);
-
-  assert.ok(!html.includes("__ICON_"));
-  assert.equal(html.match(/<link rel="icon" [^>]*href="data:image\/png;base64,/g)?.length, 2);
-  assert.match(html, /<link rel="apple-touch-icon" sizes="180x180" href="data:image\/png;base64,/);
-});
-
-test("renderDashboard throws when a marker is missing or repeated", () => {
-  const missing = templateDir({
-    template: "<style>/*__STYLES__*/</style><script>/*__APP__*/</script>",
-  });
-
-  assert.throws(() => renderDashboard(collectDashboard([]), { dir: missing }), /must contain __DATA__ exactly once/);
-
-  const twice = templateDir({ template: `${TEMPLATE}__DATA__` });
-  assert.throws(() => renderDashboard(collectDashboard([]), { dir: twice }), /must contain __DATA__ exactly once/);
 });
 
 test("summarizeDashboard prints total, sessions and date range", () => {

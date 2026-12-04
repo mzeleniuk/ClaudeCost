@@ -43,9 +43,12 @@ interface Entry {
 function setupProject(fixture: "month" | "weeks", entries: Entry[] = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-bedrock-"));
 
-  for (const name of ["bin", "src", "package.json"]) {
+  for (const name of ["bin", "src", "package.json", "tsconfig.json"]) {
     fs.cpSync(path.join(ROOT, name), path.join(root, name), { recursive: true });
   }
+
+  // Source runs build the dashboard page with Vite, a dev dependency.
+  fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(root, "node_modules"), "junction");
 
   const zero = { output: 0, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0 };
   const pricing = path.join(root, "pricing.test.json");
@@ -313,9 +316,12 @@ test("only a Vertex AI run warns that a model is not offered at the endpoint", a
   // This test needs a real model name and the real pricing table, because the warning comes from Vertex's model lists.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-bedrock-warn-"));
 
-  for (const name of ["bin", "src", "package.json", "pricing.config.json"]) {
+  for (const name of ["bin", "src", "package.json", "pricing.config.json", "tsconfig.json"]) {
     fs.cpSync(path.join(ROOT, name), path.join(root, name), { recursive: true });
   }
+
+  // Source runs build the dashboard page with Vite, a dev dependency.
+  fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(root, "node_modules"), "junction");
 
   const dir = path.join(root, "config", "projects", "proj");
   const line = JSON.stringify({

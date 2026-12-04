@@ -705,7 +705,7 @@ export async function run(argv: string[]) {
       ? path.resolve(expandHome(values.out))
       : path.join(settings.storeDir, DEFAULT_DASHBOARD_NAME);
 
-    const html = renderDashboard(data);
+    const html = await renderDashboard(data);
 
     try {
       writeDashboardFile(file, html);

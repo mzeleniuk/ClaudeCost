@@ -401,7 +401,9 @@ test("--provider anthropic adds nothing to the header of a table", async () => {
   assert.match(text, /^ {2}⎿ {2}All history$/m);
 });
 
-test("--provider anthropic writes a dashboard that names the Claude Console", async () => {
+// The page bundles every bill name, so the provider in the data is what picks the Claude Console.
+// test/page/interactions.test.ts checks the footer the page renders from it.
+test("--provider anthropic writes a dashboard priced for the Claude API", async () => {
   const { projects, pricing } = setupProject();
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "claude-cost-out-")), "d.html");
 
@@ -424,5 +426,5 @@ test("--provider anthropic writes a dashboard that names the Claude Console", as
   const html = fs.readFileSync(out, "utf8");
 
   assert.match(html, /"provider":"anthropic"/);
-  assert.match(html, /"Claude Console usage page"/);
+  assert.doesNotMatch(html, /"provider":"(vertex|bedrock)"/);
 });

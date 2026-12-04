@@ -22,6 +22,8 @@ node bin/claude-cost.ts --since 7d --by-model
 npm start -- --monthly
 ```
 
+Table reports need no install. `--dashboard` from source builds its page with Vite, so run `npm ci` once first. Without it, the command stops and says so. An installed copy has the page already built and needs no Vite.
+
 ### Install globally
 
 From the clone, build and install the `claude-cost` command:
@@ -83,7 +85,7 @@ After the link come the total cost, session count and date range, then a line wi
 
 The file has the styles, script and data inlined. It needs no server, makes no network requests and works from `file://`. The filters (dates, profiles, models, projects) run in the browser, so changing one does not re-run the CLI. The CLI options that choose what to read still apply: `--since`, `--dir`, `--pricing`, `--region`, `--no-cache` and `--rebuild-cache`.
 
-File size depends on how many distinct combinations of day, hour, profile, model, project and main or subagent you have, not on how many messages. The data is one row per combination, at about 100 bytes a row. Four months of one person's use came to 605 rows, 63 KB of data and a 142 KB file, of which about 79 KB is the fixed page. Using many projects and models across most hours of the day adds rows fast, so a year of heavy use can reach a few MB. That is an estimate from the row size, not a measurement. Pass `--since` to cut the file down.
+File size depends on how many distinct combinations of day, hour, profile, model, project and main or subagent you have, not on how many messages. The data is one row per combination, at about 100 bytes a row. Four months of one person's use came to 605 rows, 63 KB of data and a 135 KB file, of which about 72 KB is the fixed page. Using many projects and models across most hours of the day adds rows fast, so a year of heavy use can reach a few MB. That is an estimate from the row size, not a measurement. Pass `--since` to cut the file down.
 
 It contains your project names and what each cost. By default it goes in the store folder, `data/` next to the program, which is in `.gitignore` and moves with `storeDir` in `settings.config.json`. A file written with `--out` is yours to keep private. Do not share it unless you are fine with that. If the store folder is read-only, as in an installed copy, pass `--out`.
 
@@ -452,7 +454,8 @@ The implementation, CLI entry point, dashboard and tests are TypeScript. Shared 
 ```bash
 npm ci                 # installs tools and builds through the prepare hook
 npm run typecheck      # strict checking, including tests and the dashboard DOM
-npm run build          # emits JavaScript and source maps into dist/
+npm run build          # emits JavaScript and source maps into dist/, then builds the dashboard page
+npm run dashboard:dev  # serves the dashboard page with sample data and hot reload
 npm test               # runs the Node tests on the TypeScript sources
 npm run test:coverage  # runs the tests and prints a coverage report
 npm run smoke          # builds, then runs the compiled CLI and dashboard once
@@ -460,9 +463,9 @@ npm run format:check   # checks source formatting
 npm run lint           # runs oxlint with type-aware rules
 ```
 
-`npm start`, `npm run monthly`, `npm run history` and `npm run dashboard` run the TypeScript entry point directly using Node 24.15+'s built-in type stripping. These commands work without a build or installed development tools. Source dashboard runs strip the types from `src/dashboard/app.ts` and inline the HTML, CSS and icons from that folder, so edits apply on the next run. After a build, `node dist/bin/claude-cost.js` runs without TypeScript or other runtime dependencies.
+`npm start`, `npm run monthly` and `npm run history` run the TypeScript entry point directly using Node 24.15+'s built-in type stripping. They work without a build or installed development tools. `npm run dashboard` does the same, but it builds the page in memory with Vite first, so it needs `npm ci` once. A build takes under 0.2 s, and edits to the page apply on the next run. `npm run dashboard:dev` serves the page from `test/fixtures/dashboard-data.json` and reloads it when a file changes.
 
-The build copies the HTML, CSS and icons beside the compiled dashboard renderer. The compiler removes types and type-only imports before the browser script is embedded in the standalone offline page. Both source and compiled CLI runs use configuration files and `data/` at the project root. The installed `claude-cost` command points to `dist/bin/claude-cost.js`.
+`npm run build` compiles the CLI with `tsc`, then `vite build` writes the dashboard page to `dist/src/dashboard/page.html` as one file with the styles, script and favicons inlined. The only marker left in it is `__DATA__`, which the CLI replaces with your data. The compiled CLI loads no Vite, so `node dist/bin/claude-cost.js` runs without TypeScript or other development dependencies. Both source and compiled CLI runs use configuration files and `data/` at the project root. The installed `claude-cost` command points to `dist/bin/claude-cost.js`.
 
 ### Transcript fixtures
 

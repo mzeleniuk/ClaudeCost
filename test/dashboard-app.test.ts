@@ -1,80 +1,31 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
 import { stripVTControlCharacters } from "node:util";
 
 import { collectDashboard } from "../src/dashboard/collect.ts";
-import { readApp } from "../src/dashboard/render.ts";
+import { createDashboard } from "../src/dashboard/page/model/dashboard.ts";
+import { footerLines } from "../src/dashboard/page/model/footer.ts";
+import { formatHash, readHash } from "../src/dashboard/page/model/hash.ts";
+import { kpiCells } from "../src/dashboard/page/model/kpis.ts";
+import { computeView, type RangeId } from "../src/dashboard/page/model/range.ts";
 import { surchargeLines } from "../src/report/surcharges.ts";
+import type { Provider } from "../src/providers.ts";
 import type { DashboardData, DashboardFacts, Surcharges } from "../src/types.ts";
 
-const app = readApp(path.join(import.meta.dirname, "../src/dashboard"));
+// The page's data setup and tiles, without a DOM. Like the page, it reads the
+// hash only when a test says so, and the range starts on "all".
+function loadApp(data: DashboardData) {
+  const dash = createDashboard(data);
 
-// Position of the "// @test <name>" comment in app.ts. Each one must appear
-// exactly once, otherwise a slice would silently cover the wrong code.
-function marker(name: string) {
-  const comment = `// @test ${name}`;
-  const at = app.indexOf(comment);
-
-  assert.notEqual(at, -1, `app.ts has no "${comment}" comment`);
-  assert.equal(app.indexOf(comment, at + 1), -1, `app.ts has more than one "${comment}" comment`);
-
-  return at;
-}
-
-// Run the app's data setup, KPI renderer and chart scale calculations with a
-// minimal DOM. Chart drawing and browser event handlers stay outside these tests.
-const calculations = app.slice(0, marker("calculations end"));
-const kpis = app.slice(marker("kpis start"), marker("kpis end"));
-const scales = app.slice(marker("scales start"), marker("scales end"));
-
-class Element {
-  children: Element[] = [];
-  textContent = "";
-  append(child: Element) {
-    this.children.push(child);
-  }
-  replaceChildren(...children: Element[]) {
-    this.children = children;
-  }
-  setAttribute() {}
-}
-
-function loadApp(data: DashboardData, hash = "") {
-  const host = new Element();
-  const location = { hash, pathname: "/dashboard.html", search: "" };
-
-  // Like the browser, replaceState changes the hash without a hashchange event.
-  const history = {
-    replaceState: (_state: unknown, _title: string, url: string) => {
-      location.hash = url.includes("#") ? url.slice(url.indexOf("#")) : "";
-    },
-  };
-
-  const context = vm.createContext({
-    Intl,
-    URLSearchParams,
-    location,
-    history,
-    document: {
-      getElementById: (id: string) => (id === "claude-cost-data" ? { textContent: JSON.stringify(data) } : host),
-      createElement: () => new Element(),
-      createTextNode: (textContent: string) => ({ textContent }),
-    },
-  });
-  vm.runInContext(`${calculations}\n${kpis}\n${scales}`, context);
   return {
-    evaluate: (expression: string) => vm.runInContext(expression, context),
-    hash: () => location.hash,
+    dash,
+    setRange: (range: RangeId) => {
+      dash.state.range = range;
+    },
     renderKpis: () => {
-      vm.runInContext("computeView(); renderKpis();", context);
-      return host.children.map((cell) => ({
-        label: cell.children[0].textContent,
-        value: cell.children[1].textContent,
-        sub: cell.children[2].textContent,
-      }));
+      computeView(dash);
+      return kpiCells(dash).map(({ label, value, sub }) => ({ label, value, sub }));
     },
   };
 }
@@ -141,16 +92,17 @@ for (const [range, n] of [
       ],
     });
     const app = loadApp(data);
-    app.evaluate(`state.range = '${range}'`);
+    app.setRange(range);
     const rows = app.renderKpis();
+    const { view } = app.dash;
 
-    assert.equal(app.evaluate("data.days[view.lo]"), data.days[n]);
-    assert.equal(app.evaluate("data.days[view.hi]"), "2026-03-13");
-    assert.equal(app.evaluate("view.hi - view.lo + 1"), n);
+    assert.equal(data.days[view.lo], data.days[n]);
+    assert.equal(data.days[view.hi], "2026-03-13");
+    assert.equal(view.hi - view.lo + 1, n);
     assert.equal(rows.find((row) => row.label === "Spent")!.value, "$2.00");
     assert.equal(rows.find((row) => row.label === `vs previous ${range}`)!.sub, "$1.00");
 
-    app.evaluate("state.range = 'all'");
+    app.setRange("all");
     assert.equal(app.renderKpis().find((row) => row.label === "Spent")!.value, "$4.00");
   });
 }
@@ -163,9 +115,9 @@ test("dashboard recent ranges are empty when all usage is dated tomorrow", () =>
   const app = loadApp(data);
 
   for (const range of ["7d", "30d", "90d", "month"] as const) {
-    app.evaluate(`state.range = '${range}'`);
+    app.setRange(range);
     assert.equal(app.renderKpis().find((row) => row.label === "Spent")!.value, "$0.00");
-    assert.equal(app.evaluate("view.hi < view.lo"), true);
+    assert.equal(app.dash.view.hi < app.dash.view.lo, true);
   }
 });
 
@@ -181,64 +133,36 @@ test("dashboard month to date and its pace leave out tomorrow's usage", () => {
       ],
     }),
   );
-  app.evaluate("state.range = 'month'");
+  app.setRange("month");
   const rows = app.renderKpis();
+  const { data, view } = app.dash;
 
-  assert.equal(app.evaluate("data.days[view.lo]"), "2026-03-01");
-  assert.equal(app.evaluate("data.days[view.hi]"), "2026-03-13");
+  assert.equal(data.days[view.lo], "2026-03-01");
+  assert.equal(data.days[view.hi], "2026-03-13");
   assert.equal(rows.find((row) => row.label === "Spent")!.value, "$2.00");
   assert.equal(rows.find((row) => row.label === "Month-end pace")!.sub, "Month to date $2.00");
 });
 
-test("dashboard chart ticks and labels stay distinct for small spending amounts", () => {
-  const { evaluate } = loadApp(dashboard());
-
-  for (const max of [0.000001, 0.005, 0.01, 0.015, 0.02, 0.025, 0.04, 1, 1234] as const) {
-    const { ticks, labels }: { ticks: number[]; labels: string[] } = JSON.parse(
-      evaluate(`JSON.stringify((() => {
-      const { ticks, step } = niceTicks(${max});
-      return { ticks, labels: ticks.map((tick) => axisUsd(tick, step)) };
-    })())`),
-    );
-    assert.equal(ticks[0], 0);
-    assert.ok(ticks.at(-1)! >= max);
-    assert.ok(ticks.every((tick, i) => i === 0 || tick > ticks[i - 1]));
-    assert.equal(new Set(labels).size, labels.length);
-    assert.ok(labels.every((label) => !/NaN|Infinity/.test(label)));
-  }
-});
-
-test("dashboard model labels retain dotted versions and strip provider/context suffixes", () => {
-  const { evaluate } = loadApp(dashboard());
-  for (const [id, expected] of [
-    ["claude-opus-5.5", "Opus 5.5"],
-    ["claude-opus-4.5", "Opus 4.5"],
-    ["claude-sonnet-4-5[1m]", "Sonnet 4.5"],
-    ["claude-sonnet-4.5@20250929[1m]", "Sonnet 4.5"],
-    ["anthropic.claude-sonnet-4-5-20250929-v1:0", "Sonnet 4.5"],
-    ["claude-opus-5.5-latest", "Opus 5.5"],
-    ["claude-mystery", "claude-mystery"],
-  ] as const) {
-    assert.equal(evaluate(`parseModel(${JSON.stringify(id)}).name`), expected);
-  }
-  assert.equal(evaluate("modelInfo[0].name"), "Opus 5.5");
+test("dashboard names its first model from the parsed id", () => {
+  const { dash } = loadApp(dashboard());
+  assert.equal(dash.modelInfo[0].name, "Opus 5.5");
 });
 
 test("dashboard keeps ids with the same parsed name apart", () => {
   const data = dashboard();
   data.models = ["claude-sonnet-4-5", "claude-sonnet-4-5@20250929"];
-  const { evaluate } = loadApp(data);
+  const { dash } = loadApp(data);
 
-  assert.equal(evaluate("modelInfo.map((m) => m.name).join('|')"), "claude-sonnet-4-5|claude-sonnet-4-5@20250929");
-  assert.notEqual(evaluate("modelColors[0]"), evaluate("modelColors[1]"));
+  assert.equal(dash.modelInfo.map((m) => m.name).join("|"), "claude-sonnet-4-5|claude-sonnet-4-5@20250929");
+  assert.notEqual(dash.modelColors[0], dash.modelColors[1]);
 });
 
 test("dashboard orders dotted model versions newest first and remaps facts", () => {
   const data = dashboard();
   data.models = ["claude-opus-4.5", "claude-opus-5.5"];
-  const { evaluate } = loadApp(data);
-  assert.equal(evaluate("data.models.join(',')"), "claude-opus-5.5,claude-opus-4.5");
-  assert.equal(evaluate("F.model[0]"), 1);
+  const { dash } = loadApp(data);
+  assert.equal(dash.data.models.join(","), "claude-opus-5.5,claude-opus-4.5");
+  assert.equal(dash.F.model[0], 1);
 });
 
 test("dashboard replaces month-end pace with the busiest day after a mid-month capture cutoff", () => {
@@ -396,7 +320,7 @@ for (const { range, days, midnightOffset } of [
     ] as const) {
       data.since = since;
       const app = loadApp(data);
-      app.evaluate(`state.range = ${JSON.stringify(range)}`);
+      app.setRange(range);
       const rows = app.renderKpis();
       assert.equal(
         rows.some((row) => row.label === label),
@@ -427,9 +351,9 @@ const stale = () =>
 test("dashboard opens on 30 days when there is recent usage, and shows the change from the 30 before", () => {
   const app = loadApp(recent());
 
-  app.evaluate("readHash()");
-  assert.equal(app.evaluate("defaultRange"), "30d");
-  assert.equal(app.evaluate("state.range"), "30d");
+  readHash(app.dash, "");
+  assert.equal(app.dash.defaultRange, "30d");
+  assert.equal(app.dash.state.range, "30d");
 
   const rows = app.renderKpis();
 
@@ -440,9 +364,9 @@ test("dashboard opens on 30 days when there is recent usage, and shows the chang
 test("dashboard opens on all history when the last 30 days have no usage", () => {
   const app = loadApp(stale());
 
-  app.evaluate("readHash()");
-  assert.equal(app.evaluate("defaultRange"), "all");
-  assert.equal(app.evaluate("state.range"), "all");
+  readHash(app.dash, "");
+  assert.equal(app.dash.defaultRange, "all");
+  assert.equal(app.dash.state.range, "all");
   assert.equal(app.renderKpis().find((row) => row.label === "Spent")!.value, "$2.00");
 });
 
@@ -456,58 +380,63 @@ test("dashboard reads the range from the link and falls back to the default", ()
     ["#range=", "30d"],
     ["#profile=0", "30d"],
   ]) {
-    const app = loadApp(recent(), hash);
+    const { dash } = loadApp(recent());
 
-    app.evaluate("readHash()");
-    assert.equal(app.evaluate("state.range"), range, hash);
+    readHash(dash, hash);
+    assert.equal(dash.state.range, range, hash);
   }
 });
 
 test("dashboard leaves the default range out of the link and keeps any other, all included", () => {
-  const app = loadApp(recent());
+  const { dash, setRange } = loadApp(recent());
+  let hash = "";
 
-  app.evaluate("readHash()");
+  readHash(dash, hash);
 
-  for (const [range, hash] of [
+  for (const [range, expected] of [
     ["30d", ""],
     ["all", "#range=all"],
     ["7d", "#range=7d"],
     ["30d", ""],
-  ]) {
-    app.evaluate(`state.range = '${range}'; writeHash()`);
-    assert.equal(app.hash(), hash, range);
+  ] as const) {
+    setRange(range);
+    hash = formatHash(dash, hash);
+    assert.equal(hash, expected, range);
   }
 
   // The choice survives a reload of the link.
-  app.evaluate("state.range = 'all'; writeHash()");
+  setRange("all");
+  hash = formatHash(dash, hash);
 
-  const reloaded = loadApp(recent(), app.hash());
+  const reloaded = loadApp(recent()).dash;
 
-  reloaded.evaluate("readHash()");
-  assert.equal(reloaded.evaluate("state.range"), "all");
+  readHash(reloaded, hash);
+  assert.equal(reloaded.state.range, "all");
 });
 
 test("dashboard writes 30 days to the link when the default is all history", () => {
-  const app = loadApp(stale());
+  const { dash, setRange } = loadApp(stale());
+  let hash = "";
 
-  app.evaluate("readHash()");
+  readHash(dash, hash);
 
-  for (const [range, hash] of [
+  for (const [range, expected] of [
     ["all", ""],
     ["30d", "#range=30d"],
-  ]) {
-    app.evaluate(`state.range = '${range}'; writeHash()`);
-    assert.equal(app.hash(), hash, range);
+  ] as const) {
+    setRange(range);
+    hash = formatHash(dash, hash);
+    assert.equal(hash, expected, range);
   }
 });
 
 test("dashboard keeps other link settings when the range changes", () => {
-  const app = loadApp(recent(), "#profile=0&theme=light");
+  const { dash, setRange } = loadApp(recent());
 
-  app.evaluate("readHash()");
-  app.evaluate("state.range = 'all'; writeHash()");
+  readHash(dash, "#profile=0&theme=light");
+  setRange("all");
 
-  const params = new URLSearchParams(app.hash().slice(1));
+  const params = new URLSearchParams(formatHash(dash, "#profile=0&theme=light").slice(1));
 
   assert.equal(params.get("range"), "all");
   assert.equal(params.get("profile"), "0");
@@ -515,33 +444,16 @@ test("dashboard keeps other link settings when the range changes", () => {
 });
 
 test("the footer names each provider's bill once, in the fixed order, whatever order the profiles come in", () => {
-  const footer = app.slice(marker("footer start"), marker("footer end"));
-  const source = (provider: string) => ({
+  const source = (provider: Provider) => ({
     name: provider,
     provider,
     region: "global",
     pricingFile: "pricing.config.json",
   });
 
-  // The footer is the last paragraph list the page fills into #foot.
-  const render = (providers: string[]) => {
-    const data = { ...dashboard(), profiles: providers.map(source) };
-    const host = new Element();
-    const context = vm.createContext({
-      Intl,
-      URLSearchParams,
-      location: { hash: "", pathname: "/dashboard.html", search: "" },
-      history: { replaceState() {} },
-      document: {
-        getElementById: (id: string) => (id === "claude-cost-data" ? { textContent: JSON.stringify(data) } : host),
-        createElement: () => new Element(),
-        createTextNode: (textContent: string) => ({ textContent }),
-      },
-    });
-
-    vm.runInContext(`${calculations}\n${footer}\nrenderFooter();`, context);
-    return host.children.map((paragraph) => paragraph.textContent);
-  };
+  // The paragraphs the page fills into #foot.
+  const render = (providers: Provider[]) =>
+    footerLines(createDashboard({ ...dashboard(), profiles: providers.map(source) }));
 
   const bills = "the GCP Billing export, the Claude Console usage page and the AWS Cost Explorer";
 
@@ -550,8 +462,8 @@ test("the footer names each provider's bill once, in the fixed order, whatever o
     ["bedrock", "vertex", "anthropic"],
     ["anthropic", "bedrock", "vertex"],
     ["bedrock", "anthropic", "vertex", "bedrock"],
-  ]) {
-    const [meta, note] = render(order);
+  ] as const) {
+    const [meta, note] = render([...order]);
 
     assert.ok(note.includes(`Check ${bills} for real numbers.`), `${order.join()}: ${note}`);
     assert.match(meta, /Provider [a-z, ]+ · Region global/, order.join());
@@ -566,26 +478,10 @@ test("the footer names each provider's bill once, in the fixed order, whatever o
 });
 
 test("the footer says what each charge added, in the words of the text report", () => {
-  const footer = app.slice(marker("footer start"), marker("footer end"));
-
-  const render = (surcharges: Surcharges | undefined) => {
-    const data = { ...dashboard(), warnings: { ...dashboard().warnings, ...(surcharges && { surcharges }) } };
-    const host = new Element();
-    const context = vm.createContext({
-      Intl,
-      URLSearchParams,
-      location: { hash: "", pathname: "/dashboard.html", search: "" },
-      history: { replaceState() {} },
-      document: {
-        getElementById: (id: string) => (id === "claude-cost-data" ? { textContent: JSON.stringify(data) } : host),
-        createElement: () => new Element(),
-        createTextNode: (textContent: string) => ({ textContent }),
-      },
-    });
-
-    vm.runInContext(`${calculations}\n${footer}\nrenderFooter();`, context);
-    return host.children.map((paragraph) => paragraph.textContent);
-  };
+  const render = (surcharges: Surcharges | undefined) =>
+    footerLines(
+      createDashboard({ ...dashboard(), warnings: { ...dashboard().warnings, ...(surcharges && { surcharges }) } }),
+    );
 
   const surcharges: Surcharges = {
     fast: { messages: 2, usd: 58.4 },
