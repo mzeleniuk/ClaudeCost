@@ -1,8 +1,9 @@
 import type { DashboardData, DashboardFacts } from "../../../types.ts";
 import { buildCalendar, type Calendar } from "./calendar.ts";
 import { localClock, type Clock } from "./dates.ts";
+import { allOn } from "./filters.ts";
 import { compareVersionsDesc, FAMILIES, parseModel } from "./models.ts";
-import { pickDefaultRange, type RangeId } from "./range.ts";
+import { pickDefaultRange, rangeBounds, type RangeId } from "./range.ts";
 
 export interface ModelInfo {
   family: string | null;
@@ -11,7 +12,16 @@ export interface ModelInfo {
   id: string;
 }
 
-// Everything the page reads and changes, so that each function takes it as an argument.
+// What the filters select. Every change makes a new object with new arrays.
+export interface Filters {
+  range: RangeId;
+  // Profile index, or -1 for all profiles.
+  profile: number;
+  modelOn: readonly boolean[];
+  projectOn: readonly boolean[];
+}
+
+// Everything the page reads, so that each function takes it as an argument.
 export interface Dashboard {
   // The models reordered and the facts remapped to match.
   data: DashboardData;
@@ -23,7 +33,7 @@ export interface Dashboard {
   modelInfo: ModelInfo[];
   modelColors: string[];
   defaultRange: RangeId;
-  state: { range: RangeId; profile: number; modelOn: boolean[]; projectOn: boolean[] };
+  state: Filters;
   // Inclusive day-index bounds of the selected range. Empty when hi < lo.
   view: { lo: number; hi: number };
 }
@@ -92,16 +102,20 @@ export function createDashboard(input: DashboardData): Dashboard {
     modelColors,
     defaultRange: "all",
     state: {
-      // readHash sets the range the page opens on.
+      // parseHash sets the range the page opens on.
       range: "all",
-      // Profile index, or -1 for all profiles.
       profile: -1,
-      modelOn: Array.from({ length: n.models }, () => true),
-      projectOn: Array.from({ length: n.projects }, () => true),
+      modelOn: allOn(n.models),
+      projectOn: allOn(n.projects),
     },
     view: { lo: 0, hi: -1 },
   };
 
   dash.defaultRange = pickDefaultRange(dash);
   return dash;
+}
+
+// The dashboard for other filters, with the view they select. The base is built once and never changes.
+export function withFilters(base: Dashboard, filters: Filters): Dashboard {
+  return { ...base, state: filters, view: rangeBounds(base, filters.range) };
 }

@@ -79,6 +79,7 @@ function pageFile(): Plugin {
 
 export default defineConfig({
   root: PAGE,
+  oxc: { jsx: { runtime: "automatic", importSource: "preact" } },
   logLevel: "warn",
   plugins: [fixtureData(), inlineIcons(), viteSingleFile({ removeViteModuleLoader: true }), pageFile()],
   build: {

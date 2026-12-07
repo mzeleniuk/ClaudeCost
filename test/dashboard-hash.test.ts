@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-import { createDashboard } from "../src/dashboard/page/model/dashboard.ts";
-import { formatHash, readActive, readHash } from "../src/dashboard/page/model/hash.ts";
+import { createDashboard, withFilters } from "../src/dashboard/page/model/dashboard.ts";
+import { formatHash, parseHash, readActive } from "../src/dashboard/page/model/hash.ts";
 import type { DashboardData } from "../src/types.ts";
 
 const fixture: DashboardData = JSON.parse(
@@ -21,37 +21,53 @@ test("readActive turns on the listed indices only", () => {
   assert.deepEqual(readActive(params("models=9.x"), "models", 3), [true, true, true]);
 });
 
-test("readHash sets the range, profile and filters, and keeps the arrays it started with", () => {
+test("parseHash reads the range, profile and filters, and returns new arrays", () => {
   const dash = createDashboard(structuredClone(fixture));
-  const { modelOn, projectOn } = dash.state;
+  const hash = "#range=month&models=1.2&projects=0&profile=1";
+  const filters = parseHash(dash, hash);
 
-  readHash(dash, "#range=month&models=1.2&projects=0&profile=1");
+  assert.equal(filters.range, "month");
+  assert.equal(filters.profile, 1);
+  assert.deepEqual(filters.modelOn, [false, true, true, false, false, false]);
+  assert.deepEqual(filters.projectOn, [true, false, false, false, false, false]);
 
-  assert.equal(dash.state.range, "month");
-  assert.equal(dash.state.profile, 1);
-  assert.deepEqual(dash.state.modelOn, [false, true, true, false, false, false]);
-  assert.deepEqual(dash.state.projectOn, [true, false, false, false, false, false]);
-  assert.equal(dash.state.modelOn, modelOn, "the sidebar rows hold on to this array");
-  assert.equal(dash.state.projectOn, projectOn);
+  const again = parseHash(dash, hash);
+
+  assert.notEqual(again.modelOn, filters.modelOn, "each call makes new arrays");
+  assert.notEqual(again.projectOn, filters.projectOn);
+  assert.notEqual(filters.modelOn, dash.state.modelOn, "the dashboard is left alone");
+  assert.ok(dash.state.modelOn.every(Boolean));
 });
 
-test("readHash ignores a range, profile or index the data does not have", () => {
+test("parseHash ignores a range, profile or index the data does not have", () => {
   const dash = createDashboard(structuredClone(fixture));
+  const filters = parseHash(dash, "#range=zzz&profile=9&models=99");
 
-  readHash(dash, "#range=zzz&profile=9&models=99");
-
-  assert.equal(dash.state.range, dash.defaultRange);
-  assert.equal(dash.state.profile, -1);
-  assert.ok(dash.state.modelOn.every(Boolean));
+  assert.equal(filters.range, dash.defaultRange);
+  assert.equal(filters.profile, -1);
+  assert.ok(filters.modelOn.every(Boolean));
 });
 
 test("formatHash leaves out what the state does not change and keeps other keys", () => {
   const dash = createDashboard(structuredClone(fixture));
+  const open = (hash: string) => withFilters(dash, parseHash(dash, hash));
 
-  readHash(dash, "");
-  assert.equal(formatHash(dash, ""), "");
+  assert.equal(formatHash(open(""), ""), "");
 
-  readHash(dash, "#range=month&models=1.2&projects=0&profile=1");
-  assert.equal(formatHash(dash, ""), "#range=month&profile=1&models=1.2&projects=0");
-  assert.equal(formatHash(dash, "#theme=light"), "#theme=light&range=month&profile=1&models=1.2&projects=0");
+  const filtered = open("#range=month&models=1.2&projects=0&profile=1");
+
+  assert.equal(formatHash(filtered, ""), "#range=month&profile=1&models=1.2&projects=0");
+  assert.equal(formatHash(filtered, "#theme=light"), "#theme=light&range=month&profile=1&models=1.2&projects=0");
+});
+
+test("withFilters sets the state and the view for the range, and leaves the base alone", () => {
+  const base = createDashboard(structuredClone(fixture));
+  const all = withFilters(base, { ...base.state, range: "all" });
+  const week = withFilters(base, { ...base.state, range: "7d" });
+
+  assert.equal(all.state.range, "all");
+  assert.deepEqual(all.view, { lo: 0, hi: base.n.days - 1 });
+  assert.equal(week.view.hi - week.view.lo + 1, 7);
+  assert.equal(all.F, base.F, "the fixed part is shared");
+  assert.deepEqual(base.view, { lo: 0, hi: -1 });
 });

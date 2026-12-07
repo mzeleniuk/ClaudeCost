@@ -85,7 +85,7 @@ After the link come the total cost, session count and date range, then a line wi
 
 The file has the styles, script and data inlined. It needs no server, makes no network requests and works from `file://`. The filters (dates, profiles, models, projects) run in the browser, so changing one does not re-run the CLI. The CLI options that choose what to read still apply: `--since`, `--dir`, `--pricing`, `--region`, `--no-cache` and `--rebuild-cache`.
 
-File size depends on how many distinct combinations of day, hour, profile, model, project and main or subagent you have, not on how many messages. The data is one row per combination, at about 100 bytes a row. Four months of one person's use came to 605 rows, 63 KB of data and a 135 KB file, of which about 72 KB is the fixed page. Using many projects and models across most hours of the day adds rows fast, so a year of heavy use can reach a few MB. That is an estimate from the row size, not a measurement. Pass `--since` to cut the file down.
+File size depends on how many distinct combinations of day, hour, profile, model, project and main or subagent you have, not on how many messages. The data is one row per combination, at about 100 bytes a row. Four months of one person's use came to 605 rows, 63 KB of data and a 156 KB file, of which about 93 KB is the fixed page. Using many projects and models across most hours of the day adds rows fast, so a year of heavy use can reach a few MB. That is an estimate from the row size, not a measurement. Pass `--since` to cut the file down.
 
 It contains your project names and what each cost. By default it goes in the store folder, `data/` next to the program, which is in `.gitignore` and moves with `storeDir` in `settings.config.json`. A file written with `--out` is yours to keep private. Do not share it unless you are fine with that. If the store folder is read-only, as in an installed copy, pass `--out`.
 
@@ -450,6 +450,8 @@ Claude asks once before it runs the skill. To skip that prompt, add `Skill(claud
 ## Development
 
 The implementation, CLI entry point, dashboard and tests are TypeScript. Shared interfaces in `src/types.ts` describe usage events, raw usage records, pricing, store entries, reports and dashboard data. Configuration files still receive their existing runtime validation; transcript fields follow the provider schema after the parser checks their object shape.
+
+The dashboard page is Preact components in TSX, in `src/dashboard/page/ui/`. The filters are signals in `src/dashboard/page/state.ts`. The logic that the tests cover is plain TypeScript in `src/dashboard/page/model/`, with no Preact import, so the tests load it directly. The page tests open the built page in happy-dom. Preact and its signals library are development dependencies that Vite bundles into the page, so the installed command still has no runtime dependencies.
 
 ```bash
 npm ci                 # installs tools and builds through the prepare hook

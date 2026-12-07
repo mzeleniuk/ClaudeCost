@@ -1,16 +1,26 @@
+import { useRef } from "preact/hooks";
+
 import { arraySum, byDay, byModel, groupSum, matcher, messagesOf, tabulate } from "../model/aggregate.ts";
 import type { Dashboard } from "../model/dashboard.ts";
 import { MONTHS, WEEKDAYS, dayParts, fmtMD, fmtWeekdayMD } from "../model/dates.ts";
 import { usd } from "../model/format.ts";
-import { drawEmpty, mount, renderLegend } from "./chartHost.ts";
-import { columnChart, modelSegments, modelTip } from "./columnChart.ts";
-import { byId } from "./dom.ts";
+import { dash } from "../state.ts";
+import { ChartHost } from "./ChartHost.tsx";
+import { ColumnChart, type ColumnChartProps, modelSegments, modelTip } from "./ColumnChart.tsx";
+import { Empty, emptyText } from "./Empty.tsx";
+import { Legend } from "./Legend.tsx";
+import { useWidth } from "./useWidth.ts";
 
-export function renderDaily(dash: Dashboard) {
+// What the section shows for the range: the caption, the legend and the chart. There is no chart when the range is empty.
+function dailyChart(dash: Dashboard): {
+  caption: string;
+  legend: { color: string; label: string }[];
+  label?: string;
+  chart?: Omit<ColumnChartProps, "host" | "width">;
+} {
   const { data, view, cal } = dash;
   const { dayWeekday } = cal;
   const modelSegs = modelSegments(dash);
-  const host = byId("chart-daily");
   const pass = matcher(dash);
   const { lo, hi } = view;
   const { days: NDAYS, models: NMODELS } = dash.n;
@@ -26,13 +36,7 @@ export function renderDaily(dash: Dashboard) {
 
   const spent = arraySum(cols.map((c) => c.total));
 
-  if (!(spent > 0)) {
-    byId("cap-daily").textContent = "";
-    renderLegend(byId("legend-daily"), []);
-    drawEmpty(dash, host, 260);
-
-    return;
-  }
+  if (!(spent > 0)) return { caption: "", legend: [] };
 
   let best = 0;
 
@@ -40,10 +44,7 @@ export function renderDaily(dash: Dashboard) {
     if (c.total > cols[best].total) best = i;
   });
 
-  byId("cap-daily").textContent = `Most expensive day ${fmtMD(data.days[lo + best])}, ${usd(cols[best].total)}`;
-
   const used = modelSegs.filter((_, m) => cols.some((c) => c.values[m] > 0));
-  renderLegend(byId("legend-daily"), used);
 
   // 7-day trailing average, using days before the range when they exist.
   const line = cols.map((_, i) => {
@@ -67,9 +68,11 @@ export function renderDaily(dash: Dashboard) {
     return i === 0 && (monthStarts[0] ?? n) * slot >= 56 ? name : null;
   };
 
-  mount(host, () =>
-    columnChart({
-      host,
+  return {
+    caption: `Most expensive day ${fmtMD(data.days[lo + best])}, ${usd(cols[best].total)}`,
+    legend: used,
+    label: `Stacked bar chart of daily spend from ${fmtMD(data.days[lo])} to ${fmtMD(data.days[hi])}. Total ${usd(spent)}. Peak ${usd(cols[best].total)} on ${fmtMD(data.days[lo + best])}.`,
+    chart: {
       height: 260,
       segs: modelSegs,
       cols,
@@ -77,7 +80,34 @@ export function renderDaily(dash: Dashboard) {
       xLabel,
       labelAnchor: n > 35 ? "start" : "middle",
       tooltip: (i) => modelTip(fmtWeekdayMD(data.days[lo + i]), cols[i].values, modelSegs, messages[lo + i]),
-      aria: `Stacked bar chart of daily spend from ${fmtMD(data.days[lo])} to ${fmtMD(data.days[hi])}. Total ${usd(spent)}. Peak ${usd(cols[best].total)} on ${fmtMD(data.days[lo + best])}.`,
-    }),
+    },
+  };
+}
+
+export function Daily() {
+  const host = useRef<HTMLDivElement>(null);
+  const width = useWidth(host);
+  const { caption, legend, label, chart } = dailyChart(dash.value);
+
+  return (
+    <section class="sec" aria-labelledby="h-daily">
+      <div class="sec-head">
+        <h2 id="h-daily">Daily spend</h2>
+
+        <span class="caption" id="cap-daily">
+          {caption}
+        </span>
+      </div>
+
+      <Legend id="legend-daily" items={legend} />
+
+      <ChartHost id="chart-daily" label={label} hostRef={host}>
+        {chart ? (
+          <ColumnChart host={host.current} width={width} {...chart} />
+        ) : (
+          <Empty height={260} text={emptyText(dash.value)} />
+        )}
+      </ChartHost>
+    </section>
   );
 }

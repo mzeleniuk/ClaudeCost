@@ -4,14 +4,19 @@ import fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 
 import { collectDashboard } from "../src/dashboard/collect.ts";
-import { createDashboard } from "../src/dashboard/page/model/dashboard.ts";
+import { createDashboard, type Dashboard } from "../src/dashboard/page/model/dashboard.ts";
 import { footerLines } from "../src/dashboard/page/model/footer.ts";
-import { formatHash, readHash } from "../src/dashboard/page/model/hash.ts";
+import { formatHash, parseHash } from "../src/dashboard/page/model/hash.ts";
 import { kpiCells } from "../src/dashboard/page/model/kpis.ts";
 import { computeView, type RangeId } from "../src/dashboard/page/model/range.ts";
 import { surchargeLines } from "../src/report/surcharges.ts";
 import type { Provider } from "../src/providers.ts";
 import type { DashboardData, DashboardFacts, Surcharges } from "../src/types.ts";
+
+// Sets the state from a link, as the page does when it loads.
+function readHash(dash: Dashboard, hash: string) {
+  dash.state = parseHash(dash, hash);
+}
 
 // The page's data setup and tiles, without a DOM. Like the page, it reads the
 // hash only when a test says so, and the range starts on "all".

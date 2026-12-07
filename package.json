@@ -1,6 +1,6 @@
 {
   "name": "claude-cost",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "description": "Approximate local cost tracking for Claude Code by parsing session transcripts.",
   "type": "module",
@@ -52,10 +52,12 @@
     "url": "git+https://github.com/mzeleniuk/ClaudeCost.git"
   },
   "devDependencies": {
+    "@preact/signals": "2.11.4",
     "@types/node": "24.19.2",
     "happy-dom": "21.0.4",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2008",
+    "preact": "11.2.0",
     "prettier": "3.10.1",
     "typescript": "7.0.2",
     "vite": "8.4.1",

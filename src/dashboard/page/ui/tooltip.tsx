@@ -1,5 +1,6 @@
+import { render } from "preact";
+
 import { clamp } from "../model/scales.ts";
-import { byId, dot, fill, h } from "./dom.ts";
 
 // Tooltip controller, shared by every chart
 
@@ -19,31 +20,55 @@ export interface ColumnHandle {
   highlight: (i: number | null) => void;
 }
 
-const tipEl = byId("tooltip");
+// A detached element stands in until App renders the real one, so a reset before the first render has no effect.
+let tipEl = document.createElement("div");
 let pinned: { handle: ColumnHandle; index: number } | null = null;
 let shown: ColumnHandle | null = null;
 
+// App renders the tooltip once. After that this controller owns its children, hidden, style and data-pinned.
+// Preact writes a prop only when its value changes, and these props never change.
+export function Tooltip() {
+  return (
+    <div
+      class="tooltip"
+      id="tooltip"
+      role="status"
+      hidden
+      ref={(el) => {
+        if (el) tipEl = el;
+      }}
+    />
+  );
+}
+
+function TipBody({ c }: { c: TipContent }) {
+  return (
+    <>
+      <div class="tip-head">
+        <span>{c.title}</span>
+        {c.total ? <span class="tip-total">{c.total}</span> : null}
+      </div>
+
+      {c.rows?.length ? (
+        <div class="tip-rows">
+          {c.rows.map((r) => (
+            <div class="tip-row" key={r.name}>
+              {r.color ? <i class="dot" style={{ background: r.color }} /> : null}
+              <span class="name">{r.name}</span>
+              <span class="val">{r.value}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {c.foot ? <div class="tip-foot">{c.foot}</div> : null}
+    </>
+  );
+}
+
+// A top-level render is synchronous, so the tooltip can be measured right after it is filled.
 function fillTip(c: TipContent) {
-  fill(tipEl, [
-    h("div", { class: "tip-head" }, [
-      h("span", { text: c.title }),
-      c.total ? h("span", { class: "tip-total", text: c.total }) : null,
-    ]),
-    c.rows?.length
-      ? h(
-          "div",
-          { class: "tip-rows" },
-          c.rows.map((r) =>
-            h("div", { class: "tip-row" }, [
-              r.color ? dot(r.color) : null,
-              h("span", { class: "name", text: r.name }),
-              h("span", { class: "val", text: r.value }),
-            ]),
-          ),
-        )
-      : null,
-    c.foot ? h("div", { class: "tip-foot", text: c.foot }) : null,
-  ]);
+  render(<TipBody c={c} />, tipEl);
 }
 
 function moveTip(x: number, y: number) {
@@ -136,17 +161,19 @@ export function onTipKey(e: KeyboardEvent) {
   }
 }
 
-// Wire hover tooltips onto cells that carry a data-i index.
-export function cellTooltips(root: SVGElement, content: (i: number) => TipContent) {
-  root.addEventListener("pointermove", (e) => {
-    const t = e.target;
-    const i = t instanceof SVGElement && t.dataset.i !== undefined ? Number(t.dataset.i) : -1;
+// Hover tooltips for cells that carry a data-i index, as props for their svg.
+export function cellTooltip(content: (i: number) => TipContent) {
+  return {
+    onPointerMove(e: PointerEvent) {
+      const t = e.target;
+      const i = t instanceof SVGElement && t.dataset.i !== undefined ? Number(t.dataset.i) : -1;
 
-    if (i < 0) hideTip();
-    else showPoint(content(i), e.clientX, e.clientY);
-  });
-
-  root.addEventListener("pointerleave", () => {
-    if (!pinned) hideTip();
-  });
+      // showPoint leaves a pinned column tooltip alone, so a gap between cells does too.
+      if (i >= 0) showPoint(content(i), e.clientX, e.clientY);
+      else if (!pinned) hideTip();
+    },
+    onPointerLeave() {
+      if (!pinned) hideTip();
+    },
+  };
 }

@@ -12,9 +12,9 @@ import {
   sumOf,
   tabulate,
 } from "../src/dashboard/page/model/aggregate.ts";
-import { createDashboard } from "../src/dashboard/page/model/dashboard.ts";
-import { readHash } from "../src/dashboard/page/model/hash.ts";
-import { computeView } from "../src/dashboard/page/model/range.ts";
+import { createDashboard, withFilters } from "../src/dashboard/page/model/dashboard.ts";
+import { toggleRow } from "../src/dashboard/page/model/filters.ts";
+import { parseHash } from "../src/dashboard/page/model/hash.ts";
 import type { DashboardData } from "../src/types.ts";
 
 const fixture: DashboardData = JSON.parse(
@@ -23,12 +23,9 @@ const fixture: DashboardData = JSON.parse(
 
 // The sample data on its default range, which is the last 30 days.
 function open() {
-  const dash = createDashboard(structuredClone(fixture));
+  const base = createDashboard(structuredClone(fixture));
 
-  readHash(dash, "");
-  computeView(dash);
-
-  return dash;
+  return withFilters(base, parseHash(base, ""));
 }
 
 test("matcher limits rows to the range, and the options turn each limit off", () => {
@@ -43,13 +40,12 @@ test("matcher applies the model and profile filters", () => {
   const dash = open();
   const history = { range: false };
 
-  dash.state.modelOn[0] = false;
-  assert.equal(sumOf(dash, matcher(dash, history)).toFixed(2), "1031.02");
-  assert.equal(sumOf(dash, matcher(dash, { ...history, models: false })).toFixed(2), "1883.72");
+  const withoutFirst = withFilters(dash, { ...dash.state, modelOn: toggleRow(dash.state.modelOn, 0) });
+  assert.equal(sumOf(withoutFirst, matcher(withoutFirst, history)).toFixed(2), "1031.02");
+  assert.equal(sumOf(withoutFirst, matcher(withoutFirst, { ...history, models: false })).toFixed(2), "1883.72");
 
-  dash.state.modelOn[0] = true;
-  dash.state.profile = 1;
-  assert.equal(sumOf(dash, matcher(dash, history)).toFixed(2), "668.65");
+  const secondProfile = withFilters(dash, { ...dash.state, profile: 1 });
+  assert.equal(sumOf(secondProfile, matcher(secondProfile, history)).toFixed(2), "668.65");
 });
 
 test("groupSum and tabulate split the same total by key", () => {
