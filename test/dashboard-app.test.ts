@@ -4,34 +4,34 @@ import fs from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 
 import { collectDashboard } from "../src/dashboard/collect.ts";
-import { createDashboard, type Dashboard } from "../src/dashboard/page/model/dashboard.ts";
+import { createDashboard, withFilters } from "../src/dashboard/page/model/dashboard.ts";
 import { footerLines } from "../src/dashboard/page/model/footer.ts";
 import { formatHash, parseHash } from "../src/dashboard/page/model/hash.ts";
 import { kpiCells } from "../src/dashboard/page/model/kpis.ts";
-import { computeView, type RangeId } from "../src/dashboard/page/model/range.ts";
+import type { RangeId } from "../src/dashboard/page/model/range.ts";
 import { surchargeLines } from "../src/report/surcharges.ts";
 import type { Provider } from "../src/providers.ts";
 import type { DashboardData, DashboardFacts, Surcharges } from "../src/types.ts";
 
-// Sets the state from a link, as the page does when it loads.
-function readHash(dash: Dashboard, hash: string) {
-  dash.state = parseHash(dash, hash);
-}
-
 // The page's data setup and tiles, without a DOM. Like the page, it reads the
-// hash only when a test says so, and the range starts on "all".
+// hash only when a test says so, and the range starts on "all". `dash` is the
+// dashboard for the current filters, built with withFilters as the page does.
 function loadApp(data: DashboardData) {
-  const dash = createDashboard(data);
+  const base = createDashboard(data);
+  let filters = base.state;
 
   return {
-    dash,
+    get dash() {
+      return withFilters(base, filters);
+    },
+    // Sets the filters from a link, as the page does when it loads.
+    readHash: (hash: string) => {
+      filters = parseHash(base, hash);
+    },
     setRange: (range: RangeId) => {
-      dash.state.range = range;
+      filters = { ...filters, range };
     },
-    renderKpis: () => {
-      computeView(dash);
-      return kpiCells(dash).map(({ label, value, sub }) => ({ label, value, sub }));
-    },
+    renderKpis: () => kpiCells(withFilters(base, filters)).map(({ label, value, sub }) => ({ label, value, sub })),
   };
 }
 
@@ -356,7 +356,7 @@ const stale = () =>
 test("dashboard opens on 30 days when there is recent usage, and shows the change from the 30 before", () => {
   const app = loadApp(recent());
 
-  readHash(app.dash, "");
+  app.readHash("");
   assert.equal(app.dash.defaultRange, "30d");
   assert.equal(app.dash.state.range, "30d");
 
@@ -369,7 +369,7 @@ test("dashboard opens on 30 days when there is recent usage, and shows the chang
 test("dashboard opens on all history when the last 30 days have no usage", () => {
   const app = loadApp(stale());
 
-  readHash(app.dash, "");
+  app.readHash("");
   assert.equal(app.dash.defaultRange, "all");
   assert.equal(app.dash.state.range, "all");
   assert.equal(app.renderKpis().find((row) => row.label === "Spent")!.value, "$2.00");
@@ -385,18 +385,18 @@ test("dashboard reads the range from the link and falls back to the default", ()
     ["#range=", "30d"],
     ["#profile=0", "30d"],
   ]) {
-    const { dash } = loadApp(recent());
+    const app = loadApp(recent());
 
-    readHash(dash, hash);
-    assert.equal(dash.state.range, range, hash);
+    app.readHash(hash);
+    assert.equal(app.dash.state.range, range, hash);
   }
 });
 
 test("dashboard leaves the default range out of the link and keeps any other, all included", () => {
-  const { dash, setRange } = loadApp(recent());
+  const app = loadApp(recent());
   let hash = "";
 
-  readHash(dash, hash);
+  app.readHash(hash);
 
   for (const [range, expected] of [
     ["30d", ""],
@@ -404,44 +404,44 @@ test("dashboard leaves the default range out of the link and keeps any other, al
     ["7d", "#range=7d"],
     ["30d", ""],
   ] as const) {
-    setRange(range);
-    hash = formatHash(dash, hash);
+    app.setRange(range);
+    hash = formatHash(app.dash, hash);
     assert.equal(hash, expected, range);
   }
 
   // The choice survives a reload of the link.
-  setRange("all");
-  hash = formatHash(dash, hash);
+  app.setRange("all");
+  hash = formatHash(app.dash, hash);
 
-  const reloaded = loadApp(recent()).dash;
+  const reloaded = loadApp(recent());
 
-  readHash(reloaded, hash);
-  assert.equal(reloaded.state.range, "all");
+  reloaded.readHash(hash);
+  assert.equal(reloaded.dash.state.range, "all");
 });
 
 test("dashboard writes 30 days to the link when the default is all history", () => {
-  const { dash, setRange } = loadApp(stale());
+  const app = loadApp(stale());
   let hash = "";
 
-  readHash(dash, hash);
+  app.readHash(hash);
 
   for (const [range, expected] of [
     ["all", ""],
     ["30d", "#range=30d"],
   ] as const) {
-    setRange(range);
-    hash = formatHash(dash, hash);
+    app.setRange(range);
+    hash = formatHash(app.dash, hash);
     assert.equal(hash, expected, range);
   }
 });
 
 test("dashboard keeps other link settings when the range changes", () => {
-  const { dash, setRange } = loadApp(recent());
+  const app = loadApp(recent());
 
-  readHash(dash, "#profile=0&theme=light");
-  setRange("all");
+  app.readHash("#profile=0&theme=light");
+  app.setRange("all");
 
-  const params = new URLSearchParams(formatHash(dash, "#profile=0&theme=light").slice(1));
+  const params = new URLSearchParams(formatHash(app.dash, "#profile=0&theme=light").slice(1));
 
   assert.equal(params.get("range"), "all");
   assert.equal(params.get("profile"), "0");

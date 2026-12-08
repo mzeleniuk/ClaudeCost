@@ -1,5 +1,5 @@
 import { RANGES } from "../model/range.ts";
-import { change, dash, sidebarOpen, theme } from "../state.ts";
+import { change, chooseTheme, dash, sidebarOpen, theme } from "../state.ts";
 
 function Tabs({ labels, pressed, onSelect }: { labels: string[]; pressed: boolean[]; onSelect: (i: number) => void }) {
   return labels.map((label, i) => (
@@ -33,17 +33,7 @@ function ThemeToggle() {
       type="button"
       aria-label={`Switch to ${next} theme`}
       title={`Switch to ${next} theme`}
-      onClick={() => {
-        document.documentElement.dataset.theme = next;
-
-        try {
-          localStorage.setItem("claude-cost-theme", next);
-        } catch {
-          // storage can be blocked on file://
-        }
-
-        theme.value = next;
-      }}
+      onClick={() => chooseTheme(next)}
     >
       {light ? ICON_MOON() : ICON_SUN()}
     </button>

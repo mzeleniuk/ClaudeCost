@@ -32,10 +32,6 @@ export function rangeBounds(dash: Dashboard, range: RangeId) {
   return { lo: Math.max(0, hi - n + 1), hi };
 }
 
-export function computeView(dash: Dashboard) {
-  Object.assign(dash.view, rangeBounds(dash, dash.state.range));
-}
-
 /**
  * The range the page opens on, and the one a link leaves out. A recent range
  * has a "vs previous" tile and all history does not, so the page opens on 30

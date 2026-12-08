@@ -13,7 +13,33 @@ export const base = createDashboard(
 export const filters = signal(parseHash(base, location.hash));
 export const dash = computed(() => withFilters(base, filters.value));
 export const sidebarOpen = signal(false);
-export const theme = signal(document.documentElement.dataset.theme);
+
+export type Theme = "light" | "dark";
+
+// The key the inline script in index.html reads before the first paint.
+const THEME_KEY = "claude-cost-theme";
+
+// The inline script has already set the attribute, from the link, the saved choice or the system setting.
+export const theme = signal<Theme>(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+
+function savedTheme() {
+  try {
+    return localStorage.getItem(THEME_KEY);
+  } catch {
+    return null;
+  }
+}
+
+// Set the theme and save it for the next visit.
+export function chooseTheme(next: Theme) {
+  theme.value = next;
+
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch {
+    // storage can be blocked on file://
+  }
+}
 
 function writeHash(current: Dashboard) {
   const hash = formatHash(current, location.hash);
@@ -39,6 +65,11 @@ effect(() => {
   resetTip();
 });
 
+// The page follows the theme signal, so the attribute is written here and nowhere else.
+effect(() => {
+  document.documentElement.dataset.theme = theme.value;
+});
+
 // The sidebar stops the page behind it from scrolling.
 effect(() => {
   document.body.style.overflow = sidebarOpen.value ? "hidden" : "";
@@ -49,16 +80,5 @@ addEventListener("hashchange", () => {
 });
 
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", (e) => {
-  let saved = null;
-
-  try {
-    saved = localStorage.getItem("claude-cost-theme");
-  } catch {
-    // ignore
-  }
-
-  if (!saved) {
-    theme.value = e.matches ? "light" : "dark";
-    document.documentElement.dataset.theme = theme.value;
-  }
+  if (!savedTheme()) theme.value = e.matches ? "light" : "dark";
 });

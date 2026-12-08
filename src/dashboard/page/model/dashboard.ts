@@ -33,9 +33,10 @@ export interface Dashboard {
   modelInfo: ModelInfo[];
   modelColors: string[];
   defaultRange: RangeId;
-  state: Filters;
+  // Both change only through withFilters, which makes a new dashboard.
+  readonly state: Filters;
   // Inclusive day-index bounds of the selected range. Empty when hi < lo.
-  view: { lo: number; hi: number };
+  readonly view: Readonly<{ lo: number; hi: number }>;
 }
 
 export function createDashboard(input: DashboardData): Dashboard {

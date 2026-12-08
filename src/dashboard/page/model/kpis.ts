@@ -24,7 +24,7 @@ function kpi(
   return { label, value, ...(arrow && { arrow }), sub, ...(big && { big }), ...(dim && { dim }) };
 }
 
-// The summary tiles for the current range and filters. Call computeView first.
+// The summary tiles for the current range and filters.
 export function kpiCells(dash: Dashboard): KpiCell[] {
   const { data, F, state, view, generated, cal } = dash;
   const pass = matcher(dash);
